@@ -364,8 +364,8 @@ const MAPA_CLIENTES_LOCAL = <?php echo json_encode($mapa_clientes_local); ?>;
     function criarMensagemWhatsapp(chamado){
         const usuario = chamado.CHAMADO_USUARIO || chamado.USUARIO || 'cliente';
         return `Olá, ${usuario} 👋\r\n\r\n` +
-            `Seu chamado de suporte *#${chamado.ID}* foi resolvido com sucesso ✅\r\n\r\n` +
-            `Para receber a atualização, saia do sistema e entre novamente. Depois, faça o teste.\r\n\r\n` +
+            `Chamado de Suporte nº *${chamado.ID}* — *${chamado.TIPOACOMP || 'Não informado'}* — resolvido com sucesso ✅\r\n\r\n` +
+            `Para receber essa atualização, deslogue do sistema e logue novamente.\r\n\r\n` +
             `Sigo acompanhando por aqui e, se surgir qualquer novidade, pode me chamar. 🚀`;
     }
     function copiarTextoAreaTransferencia(texto, mensagemSucesso){
@@ -784,18 +784,22 @@ const MAPA_CLIENTES_LOCAL = <?php echo json_encode($mapa_clientes_local); ?>;
             modalTitulo.textContent = 'Descrição do chamado #' + idChamado;
             modalTexto.textContent = descricaoCompleta;
             bootstrap.Modal.getOrCreateInstance(document.getElementById('modal-descricao-chamado')).show();
-            if (descricaoCompleta.length >= 500) {
-                fetch('api_gestaopro_bridge.php?endpoint=chamados&detalhe=' + encodeURIComponent(idChamado))
-                    .then(response => response.json())
-                    .then(resposta => {
-                        const chamado = resposta.sucesso && resposta.dados ? resposta.dados.chamado : null;
-                        const descricao = chamado && (chamado.DESCRICAO || chamado.descricao);
-                        if (descricao && modalTitulo.textContent.endsWith('#' + idChamado)) {
-                            modalTexto.textContent = descricao;
-                        }
-                    })
-                    .catch(() => {});
-            }
+            // A lista pode trazer uma descrição resumida sem indicar que houve corte.
+            // Sempre busca o registro individual para garantir o texto completo.
+            fetch('api_gestaopro_bridge.php?endpoint=chamados&detalhe=' + encodeURIComponent(idChamado))
+                .then(response => {
+                    if (!response.ok) throw new Error('Falha ao carregar a descrição completa.');
+                    return response.json();
+                })
+                .then(resposta => {
+                    const chamado = resposta.sucesso && resposta.dados ? resposta.dados.chamado : null;
+                    const descricao = chamado && (chamado.DESCRICAO ?? chamado.descricao);
+                    const modalAindaMostraChamado = modalTitulo.textContent.endsWith('#' + idChamado);
+                    if (typeof descricao === 'string' && descricao.trim() !== '' && modalAindaMostraChamado) {
+                        modalTexto.textContent = descricao;
+                    }
+                })
+                .catch(() => {});
             return;
         }
 
@@ -900,7 +904,7 @@ const MAPA_CLIENTES_LOCAL = <?php echo json_encode($mapa_clientes_local); ?>;
                     throw new Error(res && res.erro ? res.erro : 'Erro ao gerar comprovante.');
                 }
 
-                copiarTextoAreaTransferencia(`#${id}`, 'Número do chamado copiado!');
+                copiarTextoAreaTransferencia(`Chamado de suporte nº #${id} em aberto, só aguardar.`, 'Mensagem copiada!');
             } catch (err) {
                 console.error(err);
                 alert(err && err.message ? err.message : 'Erro de rede ao gerar link do comprovante.');

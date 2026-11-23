@@ -849,11 +849,12 @@ try {
 // Filtros de busca por cliente removidos da UI - mantendo apenas ordenação e paginação
 $filtro_cliente = ''; // Desativado para simplificação via treinamentos.php
 try {
-    $stmtContatosAgenda = $pdo->query("SELECT cl.ID_CLIENTE_API, cl.fantasia, ct.id_contato, ct.nome
+    $stmtContatosAgenda = $pdo->query("SELECT cl.id_cliente, cl.ID_CLIENTE_API, cl.fantasia, ct.id_contato, ct.nome
         FROM clientes cl JOIN contatos ct ON ct.id_cliente = cl.id_cliente
         WHERE ct.nome IS NOT NULL AND TRIM(ct.nome) <> '' ORDER BY ct.nome ASC");
     foreach ($stmtContatosAgenda->fetchAll(PDO::FETCH_ASSOC) as $contatoAgenda) {
         $contatosClientesApi[] = [
+            'id_cliente' => (int)$contatoAgenda['id_cliente'],
             'id_api' => trim((string)($contatoAgenda['ID_CLIENTE_API'] ?? '')),
             'cliente' => (string)($contatoAgenda['fantasia'] ?? ''),
             'id_contato' => (int)$contatoAgenda['id_contato'],
@@ -865,6 +866,7 @@ try {
 }
 
 $mostrar_todos = isset($_GET['mostrar_todos']) ? true : false;
+$clientesParaVinculoAgenda = $pdo->query("SELECT id_cliente, fantasia FROM clientes WHERE fantasia IS NOT NULL AND TRIM(fantasia) <> '' ORDER BY fantasia")->fetchAll(PDO::FETCH_ASSOC);
 $where_conditions = []; // Alterado: agora mostramos treinamentos independentemente do cliente estar ativo ou encerrado
 $params = [];
 
@@ -1091,40 +1093,52 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 throw new RuntimeException('Este treinamento foi encerrado na agenda da API e não pode ser importado.');
             }
 
-            $idClienteApi = trim((string) ($eventoApi['ID_CLIENTE'] ?? ''));
-            if ($idClienteApi === '') {
-                throw new RuntimeException('O agendamento da API não informa o ID do cliente.');
-            }
-            $stmtClienteApi = $pdo->prepare('SELECT id_cliente FROM clientes WHERE ID_CLIENTE_API = ? LIMIT 2');
-            $stmtClienteApi->execute([$idClienteApi]);
-            $clientesPorIdApi = $stmtClienteApi->fetchAll(PDO::FETCH_COLUMN);
-            if (count($clientesPorIdApi) > 1) {
-                throw new RuntimeException('Há mais de um cadastro local com este ID de cliente da API. Corrija o vínculo antes de importar.');
-            }
-            $idClienteLocal = (int) ($clientesPorIdApi[0] ?? 0);
-            if ($idClienteLocal < 1) {
-                $nomeClienteApi = trim((string) ($eventoApi['CLIENTE'] ?? ''));
-                $stmtClienteNome = $pdo->prepare('SELECT id_cliente FROM clientes WHERE UPPER(TRIM(fantasia)) = UPPER(TRIM(?)) LIMIT 2');
-                $stmtClienteNome->execute([$nomeClienteApi]);
-                $clientesPorNome = $stmtClienteNome->fetchAll(PDO::FETCH_COLUMN);
-                if (count($clientesPorNome) === 1) {
-                    $idClienteLocal = (int) $clientesPorNome[0];
-                } elseif (count($clientesPorNome) > 1) {
-                    throw new RuntimeException('Há mais de um cadastro local com o nome deste cliente. Vincule o ID da API ao cadastro correto antes de importar.');
-                } else {
-                    throw new RuntimeException('Este cliente não está vinculado a um cadastro local. Vincule-o pelo ID da API ou use o mesmo nome do cliente antes de importar.');
+            $idClienteLocalEscolhido = filter_var($_POST['id_cliente_local_api'] ?? null, FILTER_VALIDATE_INT);
+            if ($idClienteLocalEscolhido && $idClienteLocalEscolhido > 0) {
+                $stmtClienteEscolhido = $pdo->prepare('SELECT id_cliente FROM clientes WHERE id_cliente = ? LIMIT 1');
+                $stmtClienteEscolhido->execute([$idClienteLocalEscolhido]);
+                $idClienteLocal = (int) ($stmtClienteEscolhido->fetchColumn() ?: 0);
+                if ($idClienteLocal < 1) {
+                    throw new RuntimeException('Selecione um cliente válido da base local.');
+                }
+            } else {
+                $idClienteApi = trim((string) ($eventoApi['ID_CLIENTE'] ?? ''));
+                if ($idClienteApi === '') {
+                    throw new RuntimeException('Selecione o cliente local que ficará vinculado ao treinamento.');
+                }
+                $stmtClienteApi = $pdo->prepare('SELECT id_cliente FROM clientes WHERE ID_CLIENTE_API = ? LIMIT 2');
+                $stmtClienteApi->execute([$idClienteApi]);
+                $clientesPorIdApi = $stmtClienteApi->fetchAll(PDO::FETCH_COLUMN);
+                if (count($clientesPorIdApi) > 1) {
+                    throw new RuntimeException('Há mais de um cadastro local com este ID de cliente da API. Corrija o vínculo antes de importar.');
+                }
+                $idClienteLocal = (int) ($clientesPorIdApi[0] ?? 0);
+                if ($idClienteLocal < 1) {
+                    $nomeClienteApi = trim((string) ($eventoApi['CLIENTE'] ?? ''));
+                    $stmtClienteNome = $pdo->prepare('SELECT id_cliente FROM clientes WHERE UPPER(TRIM(fantasia)) = UPPER(TRIM(?)) LIMIT 2');
+                    $stmtClienteNome->execute([$nomeClienteApi]);
+                    $clientesPorNome = $stmtClienteNome->fetchAll(PDO::FETCH_COLUMN);
+                    if (count($clientesPorNome) === 1) {
+                        $idClienteLocal = (int) $clientesPorNome[0];
+                    } elseif (count($clientesPorNome) > 1) {
+                        throw new RuntimeException('Há mais de um cadastro local com o nome deste cliente. Vincule o ID da API ao cadastro correto antes de importar.');
+                    } else {
+                        throw new RuntimeException('Este cliente não está vinculado a um cadastro local. Selecione o cliente da base para importar o treinamento.');
+                    }
                 }
             }
 
             $idContatoApi = filter_var($_POST['id_contato_api'] ?? null, FILTER_VALIDATE_INT);
-            if (!$idContatoApi || $idContatoApi < 1) {
-                throw new RuntimeException('Selecione o contato que ficará vinculado ao treinamento.');
-            }
-            $stmtContatoApi = $pdo->prepare('SELECT nome FROM contatos WHERE id_contato = ? AND id_cliente = ? LIMIT 1');
-            $stmtContatoApi->execute([$idContatoApi, $idClienteLocal]);
-            $nomeContatoApi = trim((string)($stmtContatoApi->fetchColumn() ?: ''));
-            if ($nomeContatoApi === '') {
-                throw new RuntimeException('O contato selecionado não pertence ao cliente vinculado ao treinamento.');
+            $nomeContatoApi = '';
+            if ($idContatoApi && $idContatoApi > 0) {
+                $stmtContatoApi = $pdo->prepare('SELECT nome FROM contatos WHERE id_contato = ? AND id_cliente = ? LIMIT 1');
+                $stmtContatoApi->execute([$idContatoApi, $idClienteLocal]);
+                $nomeContatoApi = trim((string)($stmtContatoApi->fetchColumn() ?: ''));
+                if ($nomeContatoApi === '') {
+                    throw new RuntimeException('O contato selecionado não pertence ao cliente vinculado ao treinamento.');
+                }
+            } else {
+                $idContatoApi = null;
             }
 
             $dataApi = trim((string) ($eventoApi['DATA'] ?? ''));
@@ -1662,7 +1676,7 @@ $offset = ($pagina - 1) * $por_pagina;
 
 // Query principal com contagem para paginação
 $sql_base = "
-    SELECT t.*, c.fantasia as cliente_nome, c.id_cliente_api, c.status as cliente_status, c.data_fim as cliente_data_fim, c.servidor, co.nome as contato_nome, co.telefone_ddd as contato_telefone, c.vendedor, c.num_licencas, c.data_inicio, c.data_fim, c.recursos, c.anexo, c.chamados, c.link_videos
+    SELECT t.*, c.fantasia as cliente_nome, c.id_cliente_api, c.status as cliente_status, c.data_fim as cliente_data_fim, c.servidor, co.nome as contato_nome, co.telefone_ddd as contato_telefone, c.vendedor, c.num_licencas, c.data_inicio, c.data_fim, c.recursos, c.anexo, c.chamados, c.link_videos, c.emitir_nf, c.configurado, c.usar_tef, c.tef_configurado, c.emitir_boleto, c.boleto_configurado
     FROM treinamentos t
     LEFT JOIN clientes c ON t.id_cliente = c.id_cliente
     LEFT JOIN contatos co ON t.id_contato = co.id_contato
@@ -2104,8 +2118,13 @@ include 'header.php';
                         <div class="small text-muted" id="agenda_contato_resumo"></div>
                     </div>
                     <label for="id_contato_api" class="form-label small fw-bold text-muted">Contato que ficará vinculado</label>
+                    <div id="agenda_vincular_cliente_container" class="mb-3 d-none">
+                        <label for="agenda_cliente_local_select" class="form-label small fw-bold text-muted">Vincular a qual cliente do sistema?</label>
+                        <select id="agenda_cliente_local_select" class="form-select"><option value="">Selecione o cliente...</option></select>
+                        <input type="hidden" name="id_cliente_local_api" id="agenda_cliente_local_hidden">
+                    </div>
                     <select name="id_contato_api" id="id_contato_api" class="form-select" required><option value="">Selecione o contato...</option></select>
-                    <div id="agenda_contato_sem_opcoes" class="form-text text-danger d-none mt-2">Este cliente ainda não possui contatos cadastrados. Cadastre um contato antes de importar o treinamento.</div>
+                    <div id="agenda_contato_sem_opcoes" class="form-text text-muted d-none mt-2">Contato opcional. Se não houver um contato adequado, o treinamento será salvo sem contato vinculado.</div>
                     <label for="tema_api" class="form-label small fw-bold text-muted mt-3">Tema do treinamento</label>
                     <select name="tema_api" id="tema_api" class="form-select" required>
                         <option value="">Selecione o tema...</option>
@@ -2334,15 +2353,20 @@ include 'header.php';
                                                     <i class="bi bi-box-arrow-up-right"></i> API
                                                 </a>
                                             <?php endif; ?>
-                                            <?php if (!empty($t['link_videos'])): ?>
-                                                <a href="<?= htmlspecialchars($t['link_videos'], ENT_QUOTES, 'UTF-8') ?>"
-                                                   target="_blank" rel="noopener noreferrer"
-                                                   class="btn btn-sm btn-outline-danger"
-                                                   data-bs-toggle="tooltip" data-bs-title="Vídeos Passo a Passo"
-                                                   aria-label="Vídeos Passo a Passo">
-                                                    <i class="bi bi-youtube"></i>
-                                                </a>
-                                            <?php endif; ?>
+                                            <button type="button" class="btn btn-sm btn-outline-success"
+                                                onclick="abrirModalFaturamentoTreinamento(this)"
+                                                data-bs-toggle="tooltip" data-bs-title="Configurar Faturamento"
+                                                data-id="<?= (int) $t['id_cliente'] ?>"
+                                                data-nf="<?= htmlspecialchars($t['emitir_nf'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+                                                data-nf-configurado="<?= htmlspecialchars($t['configurado'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+                                                data-tef="<?= htmlspecialchars($t['usar_tef'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+                                                data-tef-configurado="<?= htmlspecialchars($t['tef_configurado'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+                                                data-boleto="<?= htmlspecialchars($t['emitir_boleto'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+                                                data-boleto-configurado="<?= htmlspecialchars($t['boleto_configurado'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+                                                data-cliente="<?= htmlspecialchars($t['cliente_nome'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+                                                aria-label="Configurar Faturamento">
+                                                <i class="bi bi-receipt"></i>
+                                            </button>
                                             <!-- 1. HISTÓRICO (CRM) -->
                                             <button class="btn btn-sm btn-outline-primary btn-history-client"
                                                 data-bs-toggle="tooltip" data-bs-title="Ver Histórico/CRM"
@@ -2409,7 +2433,9 @@ include 'header.php';
                                                 <button class="btn btn-sm btn-outline-success open-finish-modal" data-id="<?= $id_tr ?>"
                                                     data-id-cliente="<?= (int) $t['id_cliente'] ?>"
                                                     data-cliente="<?= htmlspecialchars($cliente_exibicao) ?>"
-                                                    data-tema="<?= htmlspecialchars($t['tema']) ?>" title="Finalizar"
+                                                    data-tema="<?= htmlspecialchars($t['tema']) ?>"
+                                                    data-api-link="<?= htmlspecialchars($link_treinamento_gestaopro, ENT_QUOTES, 'UTF-8') ?>"
+                                                    title="Finalizar"
                                                     data-bs-toggle="tooltip">
                                                     <i class="bi bi-check-lg"></i>
                                                 </button>
@@ -3688,6 +3714,11 @@ include 'header.php';
             const cliente = this.dataset.cliente;
             const tema = this.dataset.tema;
             const idCliente = this.dataset.idCliente || this.dataset.clienteId || null;
+            const apiLink = (this.dataset.apiLink || '').trim();
+
+            if (apiLink !== '') {
+                window.open(apiLink, '_blank', 'noopener,noreferrer');
+            }
 
             document.getElementById('modal_id_treinamento').value = id;
             document.getElementById('modal_cliente_info').innerText = cliente + " | " + tema;
@@ -4051,6 +4082,7 @@ include 'header.php';
         const iconeAgendaApi = document.getElementById('agenda-api-icone');
         const agendamentosApiImportados = <?= json_encode($agendamentosApiImportados, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
         const contatosClientesApi = <?= json_encode($contatosClientesApi, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+        const clientesBaseParaVinculo = <?= json_encode($clientesParaVinculoAgenda, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
         const clientesApiVinculados = <?= json_encode($clientesApiVinculados, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
         const clientesApiIdsDuplicados = <?= json_encode($clientesApiIdsDuplicados, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
         const nomesClientesLocaisNormalizados = <?= json_encode($clientesApiNomesLocais, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>.map(normalizarNomeClienteApi);
@@ -4133,7 +4165,10 @@ include 'header.php';
                                 : `<form method="post" class="m-0"><input type="hidden" name="id_treinamento_api" value="${idLocal}"><button type="submit" name="integrar_google_agendamento_api" value="1" class="btn btn-sm btn-outline-primary" title="Tentar novamente a integração com o Google Agenda"><i class="bi bi-arrow-repeat me-1"></i>Integrar Google</button></form>`}
                         </div>`;
                     } else if (!clienteVinculado) {
-                        acaoIntegracao = '<span class="badge bg-warning text-dark" title="Vincule o cadastro local ao ID do cliente na API antes de importar">Cliente sem vínculo</span>';
+                        acaoIntegracao = `<div class="d-flex flex-column align-items-end gap-1">
+                            <span class="badge bg-warning text-dark">Cliente sem vínculo</span>
+                            <button type="button" class="btn btn-sm btn-outline-primary btn-vincular-cliente-agenda" data-evento="${escaparHtmlAgenda(idEvento)}" data-id-api="${escaparHtmlAgenda(idClienteApi)}" data-cliente="${escaparHtmlAgenda(evento.CLIENTE || 'Cliente')}" data-data="${escaparHtmlAgenda(dataFormatada)}" data-hora="${escaparHtmlAgenda(evento.HORA || '')}" data-tema="${escaparHtmlAgenda(evento.DESCRICAO || '')}"><i class="bi bi-link-45deg me-1"></i>Vincular cliente</button>
+                        </div>`;
                     } else {
                         acaoIntegracao = `<button type="button" class="btn btn-sm btn-outline-success btn-abrir-vinculo-contato" data-evento="${escaparHtmlAgenda(idEvento)}" data-id-api="${escaparHtmlAgenda(idClienteApi)}" data-cliente="${escaparHtmlAgenda(evento.CLIENTE || 'Cliente')}" data-data="${escaparHtmlAgenda(dataFormatada)}" data-hora="${escaparHtmlAgenda(evento.HORA || '')}" data-tema="${escaparHtmlAgenda(evento.DESCRICAO || '')}"><i class="bi bi-cloud-arrow-down me-1"></i>Salvar + Google</button>`;
                     }
@@ -4156,6 +4191,12 @@ include 'header.php';
                         const selectContato = document.getElementById('id_contato_api');
                         const avisoSemContato = document.getElementById('agenda_contato_sem_opcoes');
                         const confirmar = document.getElementById('btnConfirmarImportacaoAgenda');
+                        const seletorCliente = document.getElementById('agenda_cliente_local_select');
+                        document.getElementById('agenda_vincular_cliente_container').classList.add('d-none');
+                        seletorCliente.disabled = true;
+                        seletorCliente.required = false;
+                        document.getElementById('agenda_cliente_local_hidden').value = '';
+                        selectContato.required = true;
                         document.getElementById('agenda_contato_evento_id').value = botao.dataset.evento || '';
                         document.getElementById('agenda_contato_cliente').textContent = nomeCliente;
                         document.getElementById('agenda_contato_resumo').textContent = `${botao.dataset.data || ''} ${botao.dataset.hora || ''} · ${botao.dataset.tema || ''}`;
@@ -4168,6 +4209,50 @@ include 'header.php';
                         });
                         avisoSemContato.classList.toggle('d-none', contatos.length > 0);
                         confirmar.disabled = contatos.length === 0;
+                        bootstrap.Modal.getOrCreateInstance(document.getElementById('modalVincularContatoAgenda')).show();
+                    });
+                });
+                corpoAgendaApi.querySelectorAll('.btn-vincular-cliente-agenda').forEach(botao => {
+                    botao.addEventListener('click', () => {
+                        const seletorCliente = document.getElementById('agenda_cliente_local_select');
+                        const selectContato = document.getElementById('id_contato_api');
+                        const avisoSemContato = document.getElementById('agenda_contato_sem_opcoes');
+                        const confirmar = document.getElementById('btnConfirmarImportacaoAgenda');
+                        const containerCliente = document.getElementById('agenda_vincular_cliente_container');
+                        seletorCliente.innerHTML = '<option value="">Selecione o cliente...</option>';
+                        clientesBaseParaVinculo.forEach(cliente => {
+                            const opcao = document.createElement('option');
+                            opcao.value = String(cliente.id_cliente);
+                            opcao.textContent = cliente.fantasia;
+                            seletorCliente.appendChild(opcao);
+                        });
+                        seletorCliente.disabled = false;
+                        seletorCliente.required = true;
+                        document.getElementById('agenda_cliente_local_hidden').value = '';
+                        containerCliente.classList.remove('d-none');
+                        selectContato.required = false;
+                        selectContato.innerHTML = '<option value="">Contato opcional...</option>';
+                        avisoSemContato.textContent = 'Selecione um cliente. O contato é opcional e pode ficar em branco.';
+                        avisoSemContato.classList.remove('d-none');
+                        confirmar.disabled = false;
+                        document.getElementById('agenda_contato_evento_id').value = botao.dataset.evento || '';
+                        document.getElementById('agenda_contato_cliente').textContent = botao.dataset.cliente || '';
+                        document.getElementById('agenda_contato_resumo').textContent = `${botao.dataset.data || ''} ${botao.dataset.hora || ''} · ${botao.dataset.tema || ''}`;
+                        seletorCliente.onchange = function () {
+                            const idClienteLocal = this.value;
+                            document.getElementById('agenda_cliente_local_hidden').value = idClienteLocal;
+                            const contatos = contatosClientesApi.filter(contato => String(contato.id_cliente) === String(idClienteLocal));
+                            selectContato.innerHTML = '<option value="">Contato opcional...</option>';
+                            contatos.forEach(contato => {
+                                const opcao = document.createElement('option');
+                                opcao.value = String(contato.id_contato);
+                                opcao.textContent = contato.nome;
+                                selectContato.appendChild(opcao);
+                            });
+                            avisoSemContato.textContent = contatos.length
+                                ? 'Contato opcional. Selecione um se quiser vinculá-lo ao treinamento.'
+                                : 'Este cliente não possui contatos cadastrados; o treinamento será salvo sem contato vinculado.';
+                        };
                         bootstrap.Modal.getOrCreateInstance(document.getElementById('modalVincularContatoAgenda')).show();
                     });
                 });
@@ -4206,6 +4291,94 @@ include 'header.php';
             carregarAgendaApi(false);
         }
     })();
+</script>
+
+<div class="modal fade" id="modalFaturamentoTreinamentos" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <form class="modal-content border-0 shadow-lg" id="formFaturamentoTreinamentos" style="border-radius: 20px;">
+            <div class="modal-header border-0 text-white" style="background: linear-gradient(135deg, #10234f, #174a79 60%, #0f9f9a);">
+                <div>
+                    <h5 class="modal-title fw-bold"><i class="bi bi-receipt me-2"></i>Configurar Faturamento</h5>
+                    <div class="small opacity-75" id="modalFaturamentoClienteTreinamentos"></div>
+                </div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Fechar"></button>
+            </div>
+            <div class="modal-body p-4">
+                <input type="hidden" name="id_cliente" id="faturamentoIdClienteTreinamentos">
+                <div class="row g-3">
+                    <div class="col-md-6"><label class="form-label small fw-bold text-muted">Emitir NF?</label><select name="emitir_nf" id="faturamentoEmitirNfTreinamentos" class="form-select" onchange="alternarConfiguracaoFaturamentoTreinamentos('nf', this.value)"><option value="">Selecione</option><option value="Não">Não</option><option value="Sim">Sim</option></select></div>
+                    <div class="col-md-6"><div id="faturamentoDivNfConfiguradoTreinamentos" style="display:none"><label class="form-label small fw-bold text-muted">Já Configurado?</label><select name="configurado" id="faturamentoNfConfiguradoTreinamentos" class="form-select"><option value="">Selecione</option><option value="Não">Não</option><option value="Sim">Sim</option></select></div></div>
+                    <div class="col-md-6"><label class="form-label small fw-bold text-muted">Usará TEF?</label><select name="usar_tef" id="faturamentoUsarTefTreinamentos" class="form-select" onchange="alternarConfiguracaoFaturamentoTreinamentos('tef', this.value)"><option value="">Selecione</option><option value="Não">Não</option><option value="Sim">Sim</option></select></div>
+                    <div class="col-md-6"><div id="faturamentoDivTefConfiguradoTreinamentos" style="display:none"><label class="form-label small fw-bold text-muted">TEF já Configurado?</label><select name="tef_configurado" id="faturamentoTefConfiguradoTreinamentos" class="form-select"><option value="">Selecione</option><option value="Não">Não</option><option value="Sim">Sim</option></select></div></div>
+                    <div class="col-md-6"><label class="form-label small fw-bold text-muted">Emitir Boletos?</label><select name="emitir_boleto" id="faturamentoEmitirBoletoTreinamentos" class="form-select" onchange="alternarConfiguracaoFaturamentoTreinamentos('boleto', this.value)"><option value="">Selecione</option><option value="Não">Não</option><option value="Sim">Sim</option></select></div>
+                    <div class="col-md-6"><div id="faturamentoDivBoletoConfiguradoTreinamentos" style="display:none"><label class="form-label small fw-bold text-muted">Boleto já Configurado?</label><select name="boleto_configurado" id="faturamentoBoletoConfiguradoTreinamentos" class="form-select"><option value="">Selecione</option><option value="Não">Não</option><option value="Sim">Sim</option></select></div></div>
+                </div>
+            </div>
+            <div class="modal-footer border-0 px-4 pb-4">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                <button type="submit" class="btn btn-primary fw-bold" id="salvarFaturamentoTreinamentosBtn"><i class="bi bi-check-lg me-1"></i>Salvar</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+function alternarConfiguracaoFaturamentoTreinamentos(tipo, valor) {
+    const campos = {
+        nf: ['faturamentoDivNfConfiguradoTreinamentos', 'faturamentoNfConfiguradoTreinamentos'],
+        tef: ['faturamentoDivTefConfiguradoTreinamentos', 'faturamentoTefConfiguradoTreinamentos'],
+        boleto: ['faturamentoDivBoletoConfiguradoTreinamentos', 'faturamentoBoletoConfiguradoTreinamentos']
+    };
+    const [divId, selectId] = campos[tipo] || [];
+    const div = divId ? document.getElementById(divId) : null;
+    const select = selectId ? document.getElementById(selectId) : null;
+    if (!div || !select) return;
+    const deveExibir = valor === 'Sim';
+    div.style.display = deveExibir ? 'block' : 'none';
+    select.disabled = !deveExibir;
+    if (!deveExibir) select.value = '';
+}
+
+function abrirModalFaturamentoTreinamento(botao) {
+    document.getElementById('faturamentoIdClienteTreinamentos').value = botao.dataset.id || '';
+    document.getElementById('modalFaturamentoClienteTreinamentos').textContent = botao.dataset.cliente || '';
+    [
+        ['faturamentoEmitirNfTreinamentos', botao.dataset.nf],
+        ['faturamentoNfConfiguradoTreinamentos', botao.dataset.nfConfigurado],
+        ['faturamentoUsarTefTreinamentos', botao.dataset.tef],
+        ['faturamentoTefConfiguradoTreinamentos', botao.dataset.tefConfigurado],
+        ['faturamentoEmitirBoletoTreinamentos', botao.dataset.boleto],
+        ['faturamentoBoletoConfiguradoTreinamentos', botao.dataset.boletoConfigurado]
+    ].forEach(([id, valor]) => { document.getElementById(id).value = valor || ''; });
+    alternarConfiguracaoFaturamentoTreinamentos('nf', botao.dataset.nf || '');
+    alternarConfiguracaoFaturamentoTreinamentos('tef', botao.dataset.tef || '');
+    alternarConfiguracaoFaturamentoTreinamentos('boleto', botao.dataset.boleto || '');
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('modalFaturamentoTreinamentos')).show();
+}
+
+document.getElementById('formFaturamentoTreinamentos').addEventListener('submit', async function (event) {
+    event.preventDefault();
+    const botaoSalvar = document.getElementById('salvarFaturamentoTreinamentosBtn');
+    const textoOriginal = botaoSalvar.innerHTML;
+    botaoSalvar.disabled = true;
+    botaoSalvar.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Salvando';
+    try {
+        const resposta = await fetch('salvar_faturamento_cliente.php', {
+            method: 'POST',
+            body: new FormData(this),
+            headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+        });
+        const dados = await resposta.json();
+        if (!resposta.ok || !dados.success) throw new Error(dados.message || 'Não foi possível salvar.');
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('modalFaturamentoTreinamentos')).hide();
+        window.location.reload();
+    } catch (erro) {
+        alert(erro.message || 'Não foi possível salvar as informações.');
+    } finally {
+        botaoSalvar.disabled = false;
+        botaoSalvar.innerHTML = textoOriginal;
+    }
+});
 </script>
 
 <?php include 'footer.php'; ?>

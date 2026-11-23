@@ -8,7 +8,11 @@ require_once __DIR__ . '/header.php';
             <h1 class="mb-1" style="font-size:1.6rem"><i class="bi bi-activity me-2" style="color:var(--primary)"></i>Uso do GestãoPro</h1>
             <p class="mb-0" style="color:var(--text-muted);font-size:.85rem">Acessos dos clientes nos últimos 30 dias, associados pelo ID da API e conferidos pelo SERIAL.</p>
         </div>
-        <button id="btn-atualizar-uso" class="btn btn-primary btn-sm"><i class="bi bi-arrow-clockwise me-1"></i>Atualizar</button>
+        <div class="d-flex align-items-center gap-2">
+            <span id="badge-origem-uso" class="badge rounded-pill" style="font-size:.75rem;background:var(--primary-light);color:var(--primary);display:none;">—</span>
+            <span id="badge-hora-uso" style="font-size:.75rem;color:var(--text-muted)"></span>
+            <button id="btn-atualizar-uso" class="btn btn-primary btn-sm"><i class="bi bi-arrow-clockwise me-1" id="ico-atualizar-uso"></i>Atualizar</button>
+        </div>
     </div>
     <section class="uso-dashboard mb-4" aria-label="Resumo percentual de uso dos clientes">
         <div class="uso-dashboard-heading">
@@ -78,6 +82,8 @@ require_once __DIR__ . '/header.php';
     </div>
 </div>
 <style>
+@keyframes spin{to{transform:rotate(360deg)}}
+.spin{animation:spin .7s linear infinite;display:inline-block}
 .uso-acesso-verde > * { background-color:#dcfce7 !important; color:#166534; }
 .uso-acesso-laranja > * { background-color:#ffedd5 !important; color:#9a3412; }
 .uso-acesso-vermelho > * { background-color:#fee2e2 !important; color:#991b1b; }
@@ -188,6 +194,9 @@ require_once __DIR__ . '/header.php';
     const tbody = document.getElementById('uso-clientes');
     const status = document.getElementById('uso-status');
     const btn = document.getElementById('btn-atualizar-uso');
+    const icoBtn = document.getElementById('ico-atualizar-uso');
+    const badgeOrigem = document.getElementById('badge-origem-uso');
+    const badgeHora = document.getElementById('badge-hora-uso');
     let clientesUsoAtual = [];
     const acessosAtualizados = new Map();
     const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -269,6 +278,7 @@ require_once __DIR__ . '/header.php';
     }
     async function carregar(forcar = false, somenteCache = false) {
         btn.disabled = true;
+        if (icoBtn) icoBtn.classList.add('spin');
         status.textContent = somenteCache ? 'Carregando última consulta salva…' : 'Consultando uso dos clientes…';
         try {
             const parametros = new URLSearchParams({endpoint:'uso', dias:'30'});
@@ -309,7 +319,19 @@ require_once __DIR__ . '/header.php';
                     : '<span class="text-muted">-</span>';
                 return `<tr class="${accessRowLevel(ultimoAcesso)}"><td class="px-4 fw-semibold">${esc(cliente.fantasia)}</td><td>${esc(formatLastAccess(ultimoAcesso))}</td><td>${esc(cliente.id_cliente_api)}</td><td><code>${esc(cadastrado || '-')}</code></td><td>${esc(confere)}${apiSerial ? `<div class="small text-muted"><code>${esc(apiSerial)}</code></div>` : ''}</td><td>${botaoUso}</td></tr>`;
             }).join('') || '<tr><td colspan="6" class="text-center py-4 text-muted">Nenhum cliente tem ID Cliente API cadastrado.</td></tr>';
-            status.textContent = `Per\u00edodo: 30 dias \u00b7 Atualizado em ${json.gerado_em || 'agora'} \u00b7 Origem: ${json.origem === 'cache' ? 'cache salvo' : 'API'}`;
+            
+            const geradoEmTexto = json.gerado_em || 'agora';
+            status.textContent = `Período: 30 dias · Atualizado em ${geradoEmTexto} · Origem: ${json.origem === 'cache' ? 'cache salvo' : 'API'}`;
+            
+            if (badgeHora) {
+                badgeHora.textContent = `Atualizado: ${geradoEmTexto}`;
+            }
+            if (badgeOrigem) {
+                badgeOrigem.style.display = 'inline-block';
+                badgeOrigem.textContent = json.origem === 'cache' ? '⚡ Cache' : '🌐 API';
+                badgeOrigem.style.background = json.origem === 'cache' ? 'var(--success-light)' : 'var(--primary-light)';
+                badgeOrigem.style.color = json.origem === 'cache' ? 'var(--success)' : 'var(--primary)';
+            }
         } catch (error) {
             if (somenteCache && error.status === 404) {
                 status.textContent = 'Ainda não há uma consulta salva. Clique em Atualizar para buscar os dados.';
@@ -321,7 +343,10 @@ require_once __DIR__ . '/header.php';
             clientesUsoAtual = [];
             acessosAtualizados.clear();
             atualizarDashboardUso();
-        } finally { btn.disabled = false; }
+        } finally {
+            btn.disabled = false;
+            if (icoBtn) icoBtn.classList.remove('spin');
+        }
     }
     btn.addEventListener('click', () => carregar(true, false));
     tbody.addEventListener('click', async event => {

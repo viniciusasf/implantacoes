@@ -3,6 +3,13 @@ date_default_timezone_set('America/Sao_Paulo');
 require_once 'config.php';
 require_once __DIR__ . '/ufs_brasil.php';
 
+// Migração compatível com instalações existentes: adiciona os campos de TEF uma única vez.
+foreach (['usar_tef', 'tef_configurado'] as $colunaTef) {
+    if (!$pdo->query("SHOW COLUMNS FROM clientes LIKE " . $pdo->quote($colunaTef))->fetch(PDO::FETCH_ASSOC)) {
+        $pdo->exec("ALTER TABLE clientes ADD COLUMN `{$colunaTef}` VARCHAR(10) NULL DEFAULT NULL");
+    }
+}
+
 // 1. DEFINIR VARIÁVEIS COM VALORES PADRÃO
 $view_mode = isset($_GET['view']) ? $_GET['view'] : 'cards';
 $filtro = isset($_GET['filtro']) ? trim($_GET['filtro']) : '';
@@ -129,6 +136,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     $configurado = $emitir_nf === 'Sim' && in_array($_POST['configurado'] ?? '', ['Sim', "N\xC3\xA3o"], true) ? $_POST['configurado'] : null;
     $emitir_boleto = in_array($_POST['emitir_boleto'] ?? '', ['Sim', "N\xC3\xA3o"], true) ? $_POST['emitir_boleto'] : null;
     $boleto_configurado = $emitir_boleto === 'Sim' && in_array($_POST['boleto_configurado'] ?? '', ['Sim', "N\xC3\xA3o"], true) ? $_POST['boleto_configurado'] : null;
+    $usar_tef = in_array($_POST['usar_tef'] ?? '', ['Sim', "N\xC3\xA3o"], true) ? $_POST['usar_tef'] : null;
+    $tef_configurado = $usar_tef === 'Sim' && in_array($_POST['tef_configurado'] ?? '', ['Sim', "N\xC3\xA3o"], true) ? $_POST['tef_configurado'] : null;
 
     // NOVOS CAMPOS
     $num_licencas = $_POST['num_licencas'] ?? 0;
@@ -153,7 +162,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             $stmt = $pdo->prepare("UPDATE `clientes` SET 
                 `fantasia`=?, `servidor`=?, `vendedor`=?, `telefone_ddd`=?, 
                 `data_inicio`=?, `data_fim`=?, `data_previsao_encerramento`=?, `id_cliente_api`=?, 
-                `emitir_nf`=?, `configurado`=?, `emitir_boleto`=?, `boleto_configurado`=?, `num_licencas`=?, `anexo`=?, `chamados`=?, `recursos`=?, `link_videos`=?, `serial`=?, `cnpj`=?, `uf`=?
+                `emitir_nf`=?, `configurado`=?, `emitir_boleto`=?, `boleto_configurado`=?, `usar_tef`=?, `tef_configurado`=?, `num_licencas`=?, `anexo`=?, `chamados`=?, `recursos`=?, `link_videos`=?, `serial`=?, `cnpj`=?, `uf`=?
                 WHERE `id_cliente`=?");
             $stmt->execute([
                 $fantasia,
@@ -168,6 +177,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 $configurado,
                 $emitir_boleto,
                 $boleto_configurado,
+                $usar_tef,
+                $tef_configurado,
                 $num_licencas,
                 $anexo,
                 $chamados,
@@ -188,8 +199,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             $stmt = $pdo->prepare("INSERT INTO `clientes` (
                 `fantasia`, `servidor`, `vendedor`, `telefone_ddd`, 
                 `data_inicio`, `data_fim`, `data_previsao_encerramento`, `id_cliente_api`,
-                `emitir_nf`, `configurado`, `emitir_boleto`, `boleto_configurado`, `num_licencas`, `anexo`, `chamados`, `recursos`, `link_videos`, `serial`, `cnpj`, `uf`, `link_drive`
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                `emitir_nf`, `configurado`, `emitir_boleto`, `boleto_configurado`, `usar_tef`, `tef_configurado`, `num_licencas`, `anexo`, `chamados`, `recursos`, `link_videos`, `serial`, `cnpj`, `uf`, `link_drive`
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
             $stmt->execute([
                 $fantasia,
                 $servidor,
@@ -203,6 +214,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 $configurado,
                 $emitir_boleto,
                 $boleto_configurado,
+                $usar_tef,
+                $tef_configurado,
                 $num_licencas,
                 $anexo,
                 $chamados,
@@ -320,7 +333,10 @@ $sql = "SELECT c.*,
                COALESCE(c.ID_CLIENTE_API, c.id_cliente_api) as id_cliente_api,
                COUNT(t.id_treinamento) as total_treinamentos,
                MAX(t.data_treinamento) as ultimo_treinamento,
-               SUM(CASE WHEN t.status = 'PENDENTE' THEN 1 ELSE 0 END) as treinamentos_pendentes
+               SUM(CASE WHEN t.status = 'PENDENTE' THEN 1 ELSE 0 END) as treinamentos_pendentes,
+               SUM(CASE WHEN t.status IN ('REALIZADO', 'RESOLVIDO') AND (t.treinamento_realizado = 1 OR t.treinamento_realizado IS NULL) THEN 1 ELSE 0 END) as treinamentos_realizados_historico,
+               SUM(CASE WHEN t.status IN ('REALIZADO', 'RESOLVIDO') AND t.treinamento_realizado = 0 THEN 1 ELSE 0 END) as treinamentos_cancelados_historico,
+               SUM(CASE WHEN t.status IN ('REALIZADO', 'RESOLVIDO') THEN 1 ELSE 0 END) as treinamentos_total_historico
         FROM clientes c
         LEFT JOIN treinamentos t ON c.id_cliente = t.id_cliente
         WHERE 1=1";
@@ -343,6 +359,14 @@ $sql .= " GROUP BY c.id_cliente ORDER BY c.data_inicio DESC";
 $stmt = $pdo->prepare($sql);
 $stmt->execute($params);
 $todos_clientes = $stmt->fetchAll();
+
+// Permite abrir o modal de edição diretamente a partir do relatório de faturamento.
+$clienteAbrirFaturamento = null;
+if (isset($_GET['editar_faturamento']) && ctype_digit((string)$_GET['editar_faturamento'])) {
+    $stmtClienteFaturamento = $pdo->prepare("SELECT c.*, COALESCE(c.ID_CLIENTE_API, c.id_cliente_api) AS id_cliente_api FROM clientes c WHERE c.id_cliente = ?");
+    $stmtClienteFaturamento->execute([(int)$_GET['editar_faturamento']]);
+    $clienteAbrirFaturamento = $stmtClienteFaturamento->fetch(PDO::FETCH_ASSOC) ?: null;
+}
 
 // Buscar contatos de todos os clientes listados (uma query só, sem AJAX)
 $ids_clientes = array_column($todos_clientes, 'id_cliente');
@@ -1186,6 +1210,8 @@ body, html {
                                     data-cfg="<?= $c['configurado'] ?>"
                                     data-emitir-boleto="<?= $c['emitir_boleto'] ?? '' ?>"
                                     data-boleto-configurado="<?= $c['boleto_configurado'] ?? '' ?>" 
+                                    data-tef="<?= htmlspecialchars($c['usar_tef'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+                                    data-tef-configurado="<?= htmlspecialchars($c['tef_configurado'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
                                     data-licencas="<?= $c['num_licencas'] ?>" 
                                     data-anexo="<?= $c['anexo'] ?>" 
                                     data-chamados="<?= htmlspecialchars($c['chamados'] ?? '') ?>" 
@@ -1205,6 +1231,9 @@ body, html {
                             <?php $idApiChamados = extrairIdClienteApi($c); ?>
                             <button type="button" class="btn btn-sm btn-action chamados btn-suporte-cliente"
                                     data-id-api="<?= htmlspecialchars($idApiChamados, ENT_QUOTES, 'UTF-8') ?>"
+                                    data-treinamentos-total="<?= (int)($c['treinamentos_total_historico'] ?? 0) ?>"
+                                    data-treinamentos-realizados="<?= (int)($c['treinamentos_realizados_historico'] ?? 0) ?>"
+                                    data-treinamentos-cancelados="<?= (int)($c['treinamentos_cancelados_historico'] ?? 0) ?>"
                                     data-fantasia="<?= htmlspecialchars($c['fantasia'], ENT_QUOTES, 'UTF-8') ?>"
                                     data-status-implantacao="<?= htmlspecialchars($cfg['label'], ENT_QUOTES, 'UTF-8') ?>"
                                     data-recursos="<?= htmlspecialchars($c['recursos'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
@@ -1366,6 +1395,8 @@ body, html {
                                                     data-cfg="<?= $c['configurado'] ?>"
                                     data-emitir-boleto="<?= $c['emitir_boleto'] ?? '' ?>"
                                     data-boleto-configurado="<?= $c['boleto_configurado'] ?? '' ?>" 
+                                                    data-tef="<?= htmlspecialchars($c['usar_tef'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+                                                    data-tef-configurado="<?= htmlspecialchars($c['tef_configurado'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
                                                     data-licencas="<?= $c['num_licencas'] ?>" 
                                                     data-anexo="<?= $c['anexo'] ?>" 
                                                     data-chamados="<?= htmlspecialchars($c['chamados'] ?? '') ?>" 
@@ -1385,6 +1416,9 @@ body, html {
                                             <?php $idApiChamadosTabela = extrairIdClienteApi($c); ?>
                                             <button type="button" class="btn btn-sm btn-action chamados btn-suporte-cliente"
                                                     data-id-api="<?= htmlspecialchars($idApiChamadosTabela, ENT_QUOTES, 'UTF-8') ?>"
+                                                    data-treinamentos-total="<?= (int)($c['treinamentos_total_historico'] ?? 0) ?>"
+                                                    data-treinamentos-realizados="<?= (int)($c['treinamentos_realizados_historico'] ?? 0) ?>"
+                                                    data-treinamentos-cancelados="<?= (int)($c['treinamentos_cancelados_historico'] ?? 0) ?>"
                                                     data-fantasia="<?= htmlspecialchars($c['fantasia'], ENT_QUOTES, 'UTF-8') ?>"
                                                     data-status-implantacao="<?= htmlspecialchars($cfg['label'], ENT_QUOTES, 'UTF-8') ?>"
                                                     data-recursos="<?= htmlspecialchars($c['recursos'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
@@ -1451,6 +1485,31 @@ body, html {
 </div>
 
 <!-- Modal de Cliente Premium -->
+<?php if ($clienteAbrirFaturamento): ?>
+    <button type="button" id="abrirModalFaturamentoDireto" hidden
+        data-id="<?= (int)$clienteAbrirFaturamento['id_cliente'] ?>"
+        data-fantasia="<?= htmlspecialchars($clienteAbrirFaturamento['fantasia'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+        data-serial="<?= htmlspecialchars($clienteAbrirFaturamento['serial'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+        data-cnpj="<?= htmlspecialchars($clienteAbrirFaturamento['cnpj'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+        data-uf="<?= htmlspecialchars($clienteAbrirFaturamento['uf'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+        data-servidor="<?= htmlspecialchars($clienteAbrirFaturamento['servidor'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+        data-vendedor="<?= htmlspecialchars($clienteAbrirFaturamento['vendedor'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+        data-inicio="<?= htmlspecialchars($clienteAbrirFaturamento['data_inicio'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+        data-fim="<?= htmlspecialchars($clienteAbrirFaturamento['data_fim'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+        data-previsao-encerramento="<?= htmlspecialchars($clienteAbrirFaturamento['data_previsao_encerramento'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+        data-id-cliente-api="<?= htmlspecialchars($clienteAbrirFaturamento['id_cliente_api'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+        data-nf="<?= htmlspecialchars($clienteAbrirFaturamento['emitir_nf'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+        data-cfg="<?= htmlspecialchars($clienteAbrirFaturamento['configurado'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+        data-emitir-boleto="<?= htmlspecialchars($clienteAbrirFaturamento['emitir_boleto'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+        data-boleto-configurado="<?= htmlspecialchars($clienteAbrirFaturamento['boleto_configurado'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+        data-tef="<?= htmlspecialchars($clienteAbrirFaturamento['usar_tef'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+        data-tef-configurado="<?= htmlspecialchars($clienteAbrirFaturamento['tef_configurado'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+        data-licencas="<?= htmlspecialchars($clienteAbrirFaturamento['num_licencas'] ?? '0', ENT_QUOTES, 'UTF-8') ?>"
+        data-anexo="<?= htmlspecialchars($clienteAbrirFaturamento['anexo'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+        data-chamados="<?= htmlspecialchars($clienteAbrirFaturamento['chamados'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+        data-link-videos="<?= htmlspecialchars($clienteAbrirFaturamento['link_videos'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+        data-recursos="<?= htmlspecialchars($clienteAbrirFaturamento['recursos'] ?? '', ENT_QUOTES, 'UTF-8') ?>"></button>
+<?php endif; ?>
 <div class="modal fade" id="modalCliente" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-lg">
         <form method="POST" class="modal-content border-0 shadow-lg" style="border-radius: 24px;">
@@ -1619,7 +1678,7 @@ body, html {
 
                 </div>
 
-                <div class="dashboard-section p-4 mt-4">
+                <div class="dashboard-section p-4 mt-4" id="div_faturamento_cliente">
                     <h6 class="text-main fw-bold mb-1 d-flex align-items-center">
                         <i class="bi bi-receipt me-2"></i> Faturamento do Cliente
                     </h6>
@@ -1632,22 +1691,40 @@ body, html {
                             </select>
                         </div>
                         <div class="col-md-6">
+                            <div id="div_configurado" style="display: none;">
+                                <label class="form-label small fw-bold text-muted">J&#225; Configurado?</label>
+                                <select name="configurado" id="configurado" class="form-select bg-warning bg-opacity-10 border-warning border-opacity-25">
+                                    <option value="">Selecione</option><option value="N&#227;o">N&#227;o</option><option value="Sim">Sim</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold text-muted">Usar&#225; TEF?</label>
+                            <select name="usar_tef" id="usar_tef" class="form-select" onchange="toggleTefConfigurado(this.value)">
+                                <option value="">Selecione</option><option value="N&#227;o">N&#227;o</option><option value="Sim">Sim</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <div id="div_tef_configurado" style="display: none;">
+                                <label class="form-label small fw-bold text-muted">TEF j&#225; Configurado?</label>
+                                <select name="tef_configurado" id="tef_configurado" class="form-select bg-warning bg-opacity-10 border-warning border-opacity-25">
+                                    <option value="">Selecione</option><option value="N&#227;o">N&#227;o</option><option value="Sim">Sim</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
                             <label class="form-label small fw-bold text-muted">Emitir Boletos?</label>
                             <select name="emitir_boleto" id="emitir_boleto" class="form-select" onchange="toggleBoletoConfigurado(this.value)">
                                 <option value="">Selecione</option><option value="N&#227;o">N&#227;o</option><option value="Sim">Sim</option>
                             </select>
                         </div>
-                        <div class="col-md-6" id="div_configurado" style="display: none;">
-                            <label class="form-label small fw-bold text-muted">Já Configurado?</label>
-                            <select name="configurado" id="configurado" class="form-select bg-warning bg-opacity-10 border-warning border-opacity-25">
-                                <option value="">Selecione</option><option value="N&#227;o">N&#227;o</option><option value="Sim">Sim</option>
-                            </select>
-                        </div>
-                        <div class="col-md-6" id="div_boleto_configurado" style="display: none;">
-                            <label class="form-label small fw-bold text-muted">Boleto já Configurado?</label>
-                            <select name="boleto_configurado" id="boleto_configurado" class="form-select bg-warning bg-opacity-10 border-warning border-opacity-25">
-                                <option value="">Selecione</option><option value="N&#227;o">N&#227;o</option><option value="Sim">Sim</option>
-                            </select>
+                        <div class="col-md-6">
+                            <div id="div_boleto_configurado" style="display: none;">
+                                <label class="form-label small fw-bold text-muted">Boleto j&#225; Configurado?</label>
+                                <select name="boleto_configurado" id="boleto_configurado" class="form-select bg-warning bg-opacity-10 border-warning border-opacity-25">
+                                    <option value="">Selecione</option><option value="N&#227;o">N&#227;o</option><option value="Sim">Sim</option>
+                                </select>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -2230,7 +2307,7 @@ body, html {
             .replace(/\b\w/g, letra => letra.toUpperCase());
     }
 
-    let chamadosSuporteAtivos = { idApi: '', fantasia: '', statusImplantacao: '', recursos: '', chamados: [], origem: 'api' };
+    let chamadosSuporteAtivos = { idApi: '', fantasia: '', statusImplantacao: '', recursos: '', totalTreinamentos: 0, treinamentosRealizados: 0, treinamentosCancelados: 0, chamados: [], origem: 'api' };
     const descricoesCompletasChamadosCliente = new Map();
     let requisicaoChamadosSuporte = 0;
 
@@ -2346,7 +2423,7 @@ body, html {
     }
 
     async function exportarChamadosSuporteTxt() {
-        const { idApi, fantasia, statusImplantacao, recursos } = chamadosSuporteAtivos;
+        const { idApi, fantasia, statusImplantacao, recursos, totalTreinamentos, treinamentosRealizados, treinamentosCancelados } = chamadosSuporteAtivos;
         let chamados = chamadosSuporteAtivos.chamados;
         if (!chamados.length) return;
 
@@ -2383,6 +2460,18 @@ body, html {
 
         const dataExportacao = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
         const conteudo = [
+            '========================================',
+            'RESUMO DE TREINAMENTOS DO CLIENTE',
+            '========================================',
+            '',
+            `Total de Treinamentos: ${Number(totalTreinamentos || 0)}`,
+            `Treinamentos Realizados: ${Number(treinamentosRealizados || 0)}`,
+            `Treinamentos Cancelados: ${Number(treinamentosCancelados || 0)}`,
+            '',
+            '========================================',
+            'HISTÓRICO DE CHAMADOS DE SUPORTE',
+            '========================================',
+            '',
             '=== RESUMO EXECUTIVO DA IMPLANTAÇÃO ===',
             `Cliente: ${fantasia} (ID ${idApi})`,
             `Status: ${statusImplantacao === 'Encerrado' ? 'Implantação Encerrada' : `Implantação ${statusImplantacao}`}`,
@@ -2490,7 +2579,17 @@ body, html {
         const idApi = (elemento.dataset.idApi || '').trim();
         if (!idApi) return;
 
-        chamadosSuporteAtivos = { idApi, fantasia: elemento.dataset.fantasia || 'Cliente', statusImplantacao: elemento.dataset.statusImplantacao || 'Não informado', recursos: elemento.dataset.recursos || '', chamados: [], origem: 'api' };
+        chamadosSuporteAtivos = {
+            idApi,
+            fantasia: elemento.dataset.fantasia || 'Cliente',
+            statusImplantacao: elemento.dataset.statusImplantacao || 'Não informado',
+            recursos: elemento.dataset.recursos || '',
+            totalTreinamentos: Number(elemento.dataset.treinamentosTotal || 0),
+            treinamentosRealizados: Number(elemento.dataset.treinamentosRealizados || 0),
+            treinamentosCancelados: Number(elemento.dataset.treinamentosCancelados || 0),
+            chamados: [],
+            origem: 'api'
+        };
         document.getElementById('supportTicketsClient').textContent = chamadosSuporteAtivos.fantasia;
         document.getElementById('supportTicketsClientId').textContent = idApi;
         document.getElementById('supportTicketsUpdated').textContent = 'Consultando GestãoPro...';
@@ -3141,6 +3240,15 @@ body, html {
             return new bootstrap.Tooltip(tooltipTriggerEl);
         });
 
+        const abrirFaturamento = document.getElementById('abrirModalFaturamentoDireto');
+        if (abrirFaturamento) {
+            document.getElementById('modalTitle').innerText = 'Editar Cliente';
+            document.getElementById('modalCliente').addEventListener('shown.bs.modal', function() {
+                document.getElementById('div_faturamento_cliente')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }, { once: true });
+            openEditModal(abrirFaturamento);
+        }
+
         // Revelação progressiva com GSAP
         if (typeof gsap !== 'undefined') {
             gsap.to(".gsap-reveal", {
@@ -3199,6 +3307,8 @@ body, html {
         document.getElementById('configurado').value = d.cfg || '';
         document.getElementById('emitir_boleto').value = d.emitirBoleto || '';
         document.getElementById('boleto_configurado').value = d.boletoConfigurado || '';
+        document.getElementById('usar_tef').value = d.tef || '';
+        document.getElementById('tef_configurado').value = d.tefConfigurado || '';
         document.getElementById('num_licencas').value = d.licencas || 0;
         document.getElementById('anexo').value = d.anexo || (idClienteApi ? `https://interno.gestaopro.srv.br/clientes/${idClienteApi}` : '');
         sincronizarIdClienteApi();
@@ -3218,6 +3328,7 @@ body, html {
 
         toggleConfigurado(d.nf);
         toggleBoletoConfigurado(d.emitirBoleto);
+        toggleTefConfigurado(d.tef);
 
         const modal = new bootstrap.Modal(document.getElementById('modalCliente'));
         modal.show();
@@ -3244,12 +3355,32 @@ body, html {
 
     function toggleConfigurado(valor) {
         const div = document.getElementById('div_configurado');
-        if (div) div.style.display = (valor === 'Sim') ? 'block' : 'none';
+        const select = document.getElementById('configurado');
+        if (select) {
+            if (div) div.style.display = valor === 'Sim' ? 'block' : 'none';
+            select.disabled = valor !== 'Sim';
+            if (valor !== 'Sim') select.value = '';
+        }
     }
 
     function toggleBoletoConfigurado(valor) {
         const div = document.getElementById('div_boleto_configurado');
-        if (div) div.style.display = (valor === 'Sim') ? 'block' : 'none';
+        const select = document.getElementById('boleto_configurado');
+        if (select) {
+            if (div) div.style.display = valor === 'Sim' ? 'block' : 'none';
+            select.disabled = valor !== 'Sim';
+            if (valor !== 'Sim') select.value = '';
+        }
+    }
+
+    function toggleTefConfigurado(valor) {
+        const div = document.getElementById('div_tef_configurado');
+        const select = document.getElementById('tef_configurado');
+        if (select) {
+            if (div) div.style.display = valor === 'Sim' ? 'block' : 'none';
+            select.disabled = valor !== 'Sim';
+            if (valor !== 'Sim') select.value = '';
+        }
     }
 
     function abrirAnexo() {
