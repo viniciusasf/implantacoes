@@ -109,61 +109,74 @@ if ($tokenData) {
 }
 
 $authUrl = $client->createAuthUrl();
+
+require_once __DIR__ . '/header.php';
 ?>
-<!DOCTYPE html>
-<html lang="pt-BR">
-<head>
-    <meta charset="UTF-8">
-    <title>Reautorizar Google Agenda e Drive</title>
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css">
-</head>
-<body class="bg-light py-5">
-<div class="container" style="max-width:620px">
-    <div class="card shadow-sm">
-        <div class="card-header bg-primary text-white">
-            <h5 class="mb-0">🔑 Gerenciador de Token — Google Agenda e Drive</h5>
+<div class="container-fluid px-0">
+    <div class="modern-header d-flex justify-content-between align-items-end mb-4">
+        <div>
+            <h1 class="mb-1" style="font-size:1.6rem">
+                <i class="bi bi-google me-2" style="color:var(--primary)"></i>Google Agenda e Drive
+            </h1>
+            <p class="mb-0" style="color:var(--text-muted);font-size:.85rem">Gerenciador de autorização e renovação do token de acesso.</p>
         </div>
-        <div class="card-body">
+        <a href="index.php" class="btn btn-outline-secondary btn-sm">
+            <i class="bi bi-arrow-left me-1"></i>Voltar
+        </a>
+    </div>
 
-            <?php if ($message): ?>
-                <div class="alert alert-<?= str_contains($message, '✅') ? 'success' : 'danger' ?>">
-                    <?= $message ?>
+    <div class="row justify-content-center">
+        <div class="col-xl-8 col-lg-9">
+            <div class="card border-0 shadow-sm">
+                <div class="card-header border-bottom px-4 py-3" style="background:var(--bg-card);">
+                    <h2 class="mb-0 fs-6 fw-bold" style="color:var(--text-dark)">
+                        <i class="bi bi-key me-2" style="color:var(--primary)"></i>Autorização do Google
+                    </h2>
                 </div>
-            <?php endif; ?>
+                <div class="card-body p-4">
+                    <?php if ($message): ?>
+                        <div class="alert alert-<?= str_contains($message, '✅') ? 'success' : 'danger' ?> border-0">
+                            <?= $message ?>
+                        </div>
+                    <?php endif; ?>
 
-            <p><strong>Status atual:</strong><br><?= $tokenInfo ?></p>
+                    <div class="p-3 rounded-3 mb-4" style="background:var(--bg-body);border:1px solid var(--border-color)">
+                        <div class="small fw-bold mb-2" style="color:var(--text-dark)">Status atual</div>
+                        <div class="small" style="color:var(--text-muted)"><?= $tokenInfo ?></div>
+                    </div>
 
-            <hr>
+                    <?php if (!$tokenValid): ?>
+                        <p class="mb-3" style="color:var(--text-dark)">Clique no botão abaixo para autorizar o acesso ao Google Agenda e Drive.</p>
+                        <a href="<?= htmlspecialchars($authUrl) ?>" class="btn btn-success w-100 mb-3">
+                            <i class="bi bi-box-arrow-up-right me-1"></i>Autorizar acesso ao Google Agenda e Drive
+                        </a>
+                    <?php else: ?>
+                        <div class="alert alert-success border-0 d-flex align-items-center mb-3">
+                            <i class="bi bi-check-circle-fill me-2"></i>
+                            <span class="fw-bold">Sistema autorizado. Nenhuma ação necessária.</span>
+                        </div>
+                        <a href="<?= htmlspecialchars($authUrl) ?>" class="btn btn-outline-primary btn-sm mb-3">
+                            <i class="bi bi-arrow-repeat me-1"></i>Reautorizar mesmo assim
+                        </a>
+                    <?php endif; ?>
 
-            <?php if (!$tokenValid): ?>
-                <p class="mb-3">Clique no botão abaixo para autorizar o acesso ao Google Agenda e Drive:</p>
-                <a href="<?= htmlspecialchars($authUrl) ?>" class="btn btn-success w-100 mb-3">
-                    🔓 Autorizar acesso ao Google Agenda e Drive
-                </a>
-            <?php else: ?>
-                <p class="text-success fw-bold">✔ Sistema autorizado. Nenhuma ação necessária.</p>
-                <a href="<?= htmlspecialchars($authUrl) ?>" class="btn btn-outline-primary btn-sm mb-2">
-                    🔄 Reautorizar mesmo assim
-                </a>
-            <?php endif; ?>
+                    <hr style="border-color:var(--border-color)">
 
-            <hr>
-            <p class="text-muted small mb-1">Apagar token e forçar nova autorização do zero:</p>
-            <a href="google_auth_reset.php?reset=1"
-               class="btn btn-outline-danger btn-sm"
-               onclick="return confirm('Tem certeza? O token atual será removido e você precisará reautorizar.')">
-                🗑️ Apagar token e reautorizar
-            </a>
-
-            <hr>
-            <a href="index.php" class="btn btn-secondary w-100">
-                ← Voltar ao sistema
-            </a>
-        </div>
-        <div class="card-footer text-muted small">
-            <strong>Arquivo do token:</strong> <?= htmlspecialchars($tokenPath) ?>
+                    <div>
+                        <p class="text-muted small mb-2">Apagar o token e forçar uma nova autorização do zero:</p>
+                        <a href="google_auth_reset.php?reset=1"
+                           class="btn btn-outline-danger btn-sm"
+                           onclick="return confirm('Tem certeza? O token atual será removido e você precisará reautorizar.')">
+                            <i class="bi bi-trash3 me-1"></i>Apagar token e reautorizar
+                        </a>
+                    </div>
+                </div>
+                <div class="card-footer border-top px-4 py-3 small" style="background:var(--bg-card);color:var(--text-muted)">
+                    <strong>Arquivo do token:</strong> <?= htmlspecialchars($tokenPath) ?>
+                </div>
+            </div>
         </div>
     </div>
 </div>
-</body>
-</html>
+
+<?php require_once __DIR__ . '/footer.php'; ?>

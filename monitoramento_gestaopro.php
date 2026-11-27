@@ -226,8 +226,9 @@ while ($row_retorno = $stmt_retornos->fetch(PDO::FETCH_ASSOC)) {
 .gp-usage-section-kicker { color:var(--primary); font-size:.62rem; font-weight:800; letter-spacing:.14em; text-transform:uppercase; }
 .gp-usage-section-title { margin:4px 0 0; color:var(--text-dark); font-size:1rem; font-weight:750; }
 .gp-usage-period { display:inline-flex; align-items:center; gap:7px; padding:8px 11px; border:1px solid var(--border-color); border-radius:10px; color:var(--text-muted); background:var(--bg-card); font-size:.74rem; white-space:nowrap; }
-.gp-usage-kpis { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:11px; margin-bottom:19px; }
+.gp-usage-kpis { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:11px; margin-bottom:19px; }
 .gp-usage-card { position:relative; display:flex; align-items:center; gap:11px; min-width:0; min-height:86px; padding:14px 12px; overflow:hidden; border:1px solid var(--border-color); border-radius:15px; background:var(--bg-card); animation:gpUsageEnter .36s both; }
+.gp-usage-metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:9px; }
 .gp-usage-card:before { position:absolute; inset:0 auto 0 0; width:3px; background:var(--usage-accent,var(--primary)); content:""; }
 .gp-usage-card-icon { display:grid; place-items:center; flex:0 0 34px; height:34px; border-radius:11px; color:var(--usage-accent,var(--primary)); background:rgba(67,97,238,.10); font-size:.95rem; }
 .gp-usage-card-copy { min-width:0; }
@@ -253,7 +254,7 @@ while ($row_retorno = $stmt_retornos->fetch(PDO::FETCH_ASSOC)) {
 .gp-usage-state-icon { display:grid; place-items:center; width:50px; height:50px; border-radius:16px; color:var(--primary); background:var(--primary-light); font-size:1.2rem; }
 .gp-usage-state.is-error .gp-usage-state-icon { color:var(--danger); background:var(--danger-light); }
 @keyframes gpUsageEnter { from { opacity:0; transform:translateY(7px); } to { opacity:1; transform:translateY(0); } }
-@media (max-width:1100px) { .gp-usage-kpis { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+@media (max-width:1100px) { .gp-usage-kpis { grid-template-columns:repeat(3,minmax(0,1fr)); } .gp-usage-metrics { grid-template-columns:repeat(3,minmax(0,1fr)); } }
 @media (max-width:575px) {
     .gp-usage-head { align-items:flex-start; padding:17px 16px; }
     .gp-usage-heading { gap:10px; }
@@ -262,6 +263,7 @@ while ($row_retorno = $stmt_retornos->fetch(PDO::FETCH_ASSOC)) {
     .gp-usage-live { display:none; }
     .gp-usage-body { padding:17px 14px 20px; }
     .gp-usage-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+    .gp-usage-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
     .gp-usage-card { min-height:76px; padding:11px 9px; gap:8px; }
     .gp-usage-card-icon { flex-basis:30px; height:30px; }
     .gp-usage-card-label { font-size:.62rem; }
@@ -485,35 +487,9 @@ const CHAMADOS_STATUS_FECHADOS = ['Resolvido','Encerrado','Cancelado'];
                     <i class="bi bi-plus-circle me-1"></i>Cadastrar
                 </button>` : '';
                 
-            const linkChamados = MAPA_LINKS_CHAMADOS[r.ID_CLIENTE];
-            const temChamados = window.chamadosValidos && window.chamadosValidos[r.ID_CLIENTE];
-            let btnChamados = '';
-            if (temChamados && linkChamados) {
-                btnChamados = `<a href="${linkChamados}" target="_blank"
-                               class="btn btn-sm btn-outline-success fw-bold ms-1"
-                               title="Abrir Link Chamados"
-                               style="font-size: 0.72rem; white-space: nowrap; padding:3px 8px; border-radius:7px;">
-                                <i class="bi bi-headset me-1"></i> Chamados
-                            </a>`;
-            }
-
             const chamadosSuporte = (window.chamadosByCliente && window.chamadosByCliente[r.ID_CLIENTE]) || [];
             const chamadosEmAberto = chamadosSuporte.filter(ch => !CHAMADOS_STATUS_FECHADOS.includes(ch.CHAMADO_STATUS));
             const totalChamados = chamadosEmAberto.length;
-            const chamadosSuporteValidos = chamadosSuporte.filter(ch => CHAMADOS_STATUS_WHATSAPP.includes(ch.CHAMADO_STATUS));
-            let btnWhatsapp = '';
-            if (chamadosSuporteValidos.length > 0) {
-                const mensagem = criarMensagemWhatsappChamados(r.FANTASIA || r.RAZAOSOCIAL, chamadosSuporteValidos);
-                btnWhatsapp = `<button type="button" class="btn btn-sm btn-outline-success fw-bold copy-chamados-whatsapp ms-1"
-                        style="font-size: 0.72rem; white-space: nowrap; padding:3px 8px; border-radius:7px;"
-                        data-bs-toggle="tooltip" data-bs-title="Copiar WhatsApp"
-                        data-message="${escapeHtmlAttribute(mensagem)}"
-                        data-cliente="${escapeHtmlAttribute(r.FANTASIA || r.RAZAOSOCIAL)}"
-                        title="Copiar WhatsApp">
-                    <i class="bi bi-whatsapp"></i>
-                </button>`;
-            }
-
             const chamadosAguardandoTesteValidados = chamadosSuporte.filter(ch => ch.CHAMADO_STATUS === 'Aguardando Testes' && CHAMADOS_BAIXADOS.includes(parseInt(ch.ID)));
             let btnEnviarResolvidos = '';
             if (chamadosAguardandoTesteValidados.length > 0) {
@@ -554,8 +530,6 @@ const CHAMADOS_STATUS_FECHADOS = ['Resolvido','Encerrado','Cancelado'];
                         ${btnCadastrar}                        
                         ${btnAtualizar}
                         ${btnUso}
-                        ${btnChamados}
-                        ${btnWhatsapp}
                         ${btnEnviarResolvidos}
                     </div>
                 </td>
@@ -613,27 +587,6 @@ const CHAMADOS_STATUS_FECHADOS = ['Resolvido','Encerrado','Cancelado'];
             return total + (Number.isFinite(valor) ? valor : 0);
         }, 0);
         document.getElementById('kpi-total-licencas').textContent = totalLicencas.toLocaleString('pt-BR');
-    }
-
-    function criarMensagemWhatsappChamados(nomeCliente, chamados){
-        const cliente = nomeCliente ? `"${nomeCliente.replace(/"/g,'\"')}"` : 'o cliente';
-        const linhas = chamados.map(ch => {
-            const descricao = String(ch.DESCRICAO || 'Sem descrição')
-                .replace(/\r\n/g,'\n')
-                .replace(/\r/g,'\n')
-                .split('\n')
-                .map(line => line.trim())
-                .join(' ');
-            const resumo = descricao;
-            return `📋 Chamado #${ch.ID}\r\n` +
-                   `⏳ Status: ${ch.CHAMADO_STATUS || 'Não informado'}\r\n` +
-                   `🏷️ Tipo: ${ch.TIPOACOMP || 'Não informado'}\r\n` +
-                   `📅 Previsão de Retorno: ${fmtDataTexto(ch.DATAPREV_RETORNO)}\r\n` +
-                   `📝 Descrição: ${resumo}`;
-        });
-        return `Olá! Gostaria de informar todos os chamados que estão em aberto para a empresa ${cliente}:\r\n\r\n` +
-               linhas.join('\r\n\r\n') +
-               `\r\n\r\nQualquer dúvida, estou à disposição! 🚀`;
     }
 
     function criarMensagemWhatsappResolvidos(nomeCliente, chamados){
@@ -916,9 +869,28 @@ const CHAMADOS_STATUS_FECHADOS = ['Resolvido','Encerrado','Cancelado'];
                 const latestLabel = latest ? new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short'}).format(latest) : 'Sem acesso registrado';
                 const escUso = value => escapeHtml(String(value ?? '-'));
                 const countLabel = value => value === null || value === undefined || value === '' ? '-' : Number(value).toLocaleString('pt-BR');
-                const cards = [['\u00daltimo acesso (todos os usu\u00e1rios)',latestLabel],['Pageviews',countLabel(summary.PAGEVIEWS)],['Logins',countLabel(summary.LOGINS)],['Usu\u00e1rios',countLabel(summary.USUARIOS ?? (users.length || null))],['Atritos',countLabel(summary.ATRITOS)],['Erros',countLabel(summary.ERROS)]];
+                const cards = [['\u00daltimo acesso',latestLabel,'bi-clock-history'],['Logins',countLabel(summary.LOGINS),'bi-box-arrow-in-right'],['Usu\u00e1rios',countLabel(summary.USUARIOS ?? (users.length || null)),'bi-people']];
                 const utilizationRecord = data.utilizacao_mesa && typeof data.utilizacao_mesa === 'object' ? data.utilizacao_mesa : {};
-                const utilizationFields = Object.entries(utilizationRecord).map(([key,value]) => `<div class="gp-usage-field"><span class="gp-usage-field-label">${escUso(key)}</span><strong class="gp-usage-field-value">${escUso(typeof value === 'object' ? JSON.stringify(value) : value)}</strong></div>`).join('');
+                const formatDateValue = value => {
+                    if (value === null || value === undefined || value === '') return '-';
+                    const text = String(value).trim();
+                    const brazilianDate = text.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
+                    let date;
+                    if (brazilianDate) {
+                        date = new Date(Number(brazilianDate[3]), Number(brazilianDate[2])-1, Number(brazilianDate[1]), Number(brazilianDate[4]||0), Number(brazilianDate[5]||0), Number(brazilianDate[6]||0));
+                    } else {
+                        date = new Date(text);
+                    }
+                    return Number.isNaN(date.getTime()) ? text : new Intl.DateTimeFormat('pt-BR', /\d{1,2}:\d{2}/.test(text) ? {dateStyle:'short',timeStyle:'short'} : {dateStyle:'short'}).format(date);
+                };
+                const renderUsageGroup = (key,title,labels,icon) => {
+                    const metrics = utilizationRecord[key];
+                    if (!metrics || typeof metrics !== 'object' || Array.isArray(metrics)) return '';
+                    const cardsHtml = Object.entries(metrics).map(([metric,value]) => `<article class="gp-usage-card"><span class="gp-usage-card-icon"><i class="bi ${icon}"></i></span><span class="gp-usage-card-copy"><small class="gp-usage-card-label">${escUso(labels[metric] || metric)}</small><strong class="gp-usage-card-value">${escUso(key === 'mes' ? countLabel(value) : formatDateValue(value))}</strong></span></article>`).join('');
+                    return cardsHtml ? `<section class="gp-usage-panel"><div class="gp-usage-panel-head"><span class="gp-usage-panel-icon"><i class="bi ${icon}"></i></span><h6 class="gp-usage-panel-title">${title}</h6></div><div class="gp-usage-metrics">${cardsHtml}</div></section>` : '';
+                };
+                const lastUsage = renderUsageGroup('ultimas','\u00daltimas movimenta\u00e7\u00f5es',{clientes:'Clientes',fornecedores:'Fornecedores',nfs:'Notas fiscais',orcamentos:'Or\u00e7amentos',pagar:'Contas a pagar',pedidos:'Pedidos',produtos:'Produtos',receber:'Contas a receber'},'bi-clock-history');
+                const monthUsage = renderUsageGroup('mes','Resumo do m\u00eas',{financeiro:'Financeiro',nfs:'Notas fiscais',orcamentos:'Or\u00e7amentos',pedidos:'Pedidos'},'bi-calendar-month');
                 const moduleRows = modules.map(item=>`<tr><td>${escUso(item.APP||item.MODULO||item.modulo)}</td><td>${escUso(item.PAGEVIEWS||0)}</td><td>${escUso(item.ULTIMO||item.ultimoAcesso)}</td></tr>`).join('');
                 const userRows = users.map(item=>`<tr><td>${escUso(item.USUARIO||item.LOGIN||item.NOME||item.usuario)}</td><td>${escUso(item.PAGEVIEWS||0)}</td><td>${escUso(item.LOGINS||0)}</td><td>${escUso(item.ULTIMO||item.ultimoAcesso)}</td></tr>`).join('');
                 const dailyRows = daily.slice(-14).map(item=>`<tr><td>${escUso(item.DATA||item.data||item.DIA)}</td><td>${escUso(item.PAGEVIEWS||0)}</td><td>${escUso(item.LOGINS||0)}</td></tr>`).join('');
@@ -926,9 +898,8 @@ const CHAMADOS_STATUS_FECHADOS = ['Resolvido','Encerrado','Cancelado'];
                 const userSection = userRows ? `<section class="gp-usage-panel"><div class="gp-usage-panel-head"><span class="gp-usage-panel-icon"><i class="bi bi-people"></i></span><h6 class="gp-usage-panel-title">Usu\u00e1rios</h6></div><div class="gp-usage-table-wrap"><table class="table gp-usage-table"><thead><tr><th>Usu\u00e1rio</th><th>Pageviews</th><th>Logins</th><th>\u00daltimo acesso</th></tr></thead><tbody>${userRows}</tbody></table></div></section>` : '';
                 const dailySection = dailyRows ? `<section class="gp-usage-panel"><div class="gp-usage-panel-head"><span class="gp-usage-panel-icon"><i class="bi bi-calendar3"></i></span><h6 class="gp-usage-panel-title">Atividade di\u00e1ria</h6><span class="gp-usage-panel-note">At\u00e9 14 dias recentes</span></div><div class="gp-usage-table-wrap"><table class="table gp-usage-table"><thead><tr><th>Data</th><th>Pageviews</th><th>Logins</th></tr></thead><tbody>${dailyRows}</tbody></table></div></section>` : '';
                 body.innerHTML = `<div class="gp-usage-toolbar"><div><span class="gp-usage-section-kicker">Resumo do cliente</span><h6 class="gp-usage-section-title">Atividade e utiliza\u00e7\u00e3o</h6></div><span class="gp-usage-period"><i class="bi bi-calendar3"></i> \u00daltimos 30 dias</span></div>
-                    <div class="gp-usage-kpis">${cards.map(([label,value],index)=>{const icons=['bi-clock-history','bi-eye','bi-box-arrow-in-right','bi-people','bi-exclamation-circle','bi-bug'];const accents=['#14b8a6','#4361ee','#8b5cf6','#0ea5e9','#f59e0b','#ef4444'];return `<article class="gp-usage-card" style="--usage-accent:${accents[index]}"><span class="gp-usage-card-icon"><i class="bi ${icons[index]}"></i></span><span class="gp-usage-card-copy"><small class="gp-usage-card-label">${label}</small><strong class="gp-usage-card-value">${escUso(value)}</strong></span></article>`;}).join('')}</div>
-                    ${utilizationFields?`<section class="gp-usage-panel"><div class="gp-usage-panel-head"><span class="gp-usage-panel-icon"><i class="bi bi-speedometer2"></i></span><h6 class="gp-usage-panel-title">Campos recebidos da API da mesa</h6><span class="gp-usage-panel-note">Atualizado ${escUso(json.gerado_em||'agora')}</span></div><div class="gp-usage-fields">${utilizationFields}</div></section>`:''}
-                    ${moduleSection}${userSection}${dailySection}
+                    <div class="gp-usage-kpis">${cards.map(([label,value,icon])=>`<article class="gp-usage-card"><span class="gp-usage-card-icon"><i class="bi ${icon}"></i></span><span class="gp-usage-card-copy"><small class="gp-usage-card-label">${escUso(label)}</small><strong class="gp-usage-card-value">${escUso(value)}</strong></span></article>`).join('')}</div>
+                    ${lastUsage}${monthUsage}${moduleSection}${userSection}${dailySection}
                     <details class="gp-usage-raw"><summary><i class="bi bi-braces me-1"></i> Ver resposta completa da API</summary><pre>${escUso(JSON.stringify(data,null,2))}</pre></details>`;
                 status.textContent = `ID API ${usoBtn.dataset.idClienteApi} \u00b7 Atualizado ${json.gerado_em || 'agora'}`;
             } catch (error) {
