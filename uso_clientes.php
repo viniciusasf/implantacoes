@@ -90,6 +90,12 @@ require_once __DIR__ . '/header.php';
 .table-hover > tbody > .uso-acesso-verde:hover > * { background-color:#bbf7d0 !important; }
 .table-hover > tbody > .uso-acesso-laranja:hover > * { background-color:#fed7aa !important; }
 .table-hover > tbody > .uso-acesso-vermelho:hover > * { background-color:#fecaca !important; }
+[data-theme="dark"] .table tbody .uso-acesso-verde > td { background-color:#173d2b !important; color:#86efac !important; }
+[data-theme="dark"] .table tbody .uso-acesso-laranja > td { background-color:#4a321a !important; color:#fdba74 !important; }
+[data-theme="dark"] .table tbody .uso-acesso-vermelho > td { background-color:#4a2428 !important; color:#fca5a5 !important; }
+[data-theme="dark"] .table.table-hover tbody .uso-acesso-verde:hover > td { background-color:#205238 !important; }
+[data-theme="dark"] .table.table-hover tbody .uso-acesso-laranja:hover > td { background-color:#614223 !important; }
+[data-theme="dark"] .table.table-hover tbody .uso-acesso-vermelho:hover > td { background-color:#603036 !important; }
 .uso-dashboard { padding:20px; border:1px solid var(--border-color); border-radius:18px; background:var(--bg-card); }
 .uso-dashboard-heading { display:flex; justify-content:space-between; align-items:center; margin-bottom:15px; }
 .uso-dashboard-kicker { color:var(--primary); font-size:.65rem; font-weight:800; letter-spacing:.14em; }
