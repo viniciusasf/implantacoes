@@ -5,6 +5,10 @@ date_default_timezone_set('America/Sao_Paulo');
 require_once 'config.php';
 require_once __DIR__ . '/google_oauth_token_helper.php';
 
+if (!$pdo->query("SHOW COLUMNS FROM clientes LIKE " . $pdo->quote('tipo_nf'))->fetch(PDO::FETCH_ASSOC)) {
+    $pdo->exec("ALTER TABLE clientes ADD COLUMN `tipo_nf` VARCHAR(100) NULL DEFAULT NULL");
+}
+
 // FUNÇÃO PARA GARANTIR QUE A TABELA DE OBSERVAÇÕES EXISTA
 function garantirTabelaObservacoes($pdo)
 {
@@ -1676,7 +1680,7 @@ $offset = ($pagina - 1) * $por_pagina;
 
 // Query principal com contagem para paginação
 $sql_base = "
-    SELECT t.*, c.fantasia as cliente_nome, c.id_cliente_api, c.status as cliente_status, c.data_fim as cliente_data_fim, c.servidor, co.nome as contato_nome, co.telefone_ddd as contato_telefone, c.vendedor, c.num_licencas, c.data_inicio, c.data_fim, c.recursos, c.anexo, c.chamados, c.link_videos, c.emitir_nf, c.configurado, c.usar_tef, c.tef_configurado, c.emitir_boleto, c.boleto_configurado
+    SELECT t.*, c.fantasia as cliente_nome, c.id_cliente_api, c.status as cliente_status, c.data_fim as cliente_data_fim, c.servidor, co.nome as contato_nome, co.telefone_ddd as contato_telefone, c.vendedor, c.num_licencas, c.data_inicio, c.data_fim, c.recursos, c.anexo, c.chamados, c.link_videos, c.emitir_nf, c.configurado, c.tipo_nf, c.usar_tef, c.tef_configurado, c.emitir_boleto, c.boleto_configurado
     FROM treinamentos t
     LEFT JOIN clientes c ON t.id_cliente = c.id_cliente
     LEFT JOIN contatos co ON t.id_contato = co.id_contato
@@ -2032,6 +2036,13 @@ include 'header.php';
         background-color: var(--primary);
         box-shadow: 0 15px 30px rgba(0, 0, 0, 0.28);
     }
+    .billing-status { display: inline-flex; align-items: center; gap: .3rem; border-radius: 999px; padding: .25rem .55rem; font-size: .68rem; font-weight: 750; white-space: nowrap; }
+    .billing-status-ok { color: #166534; background: #dcfce7; }
+    .billing-status-pendente { color: #92400e; background: #fef3c7; }
+    .billing-status-neutro { color: #475569; background: #e2e8f0; }
+    [data-theme="dark"] .billing-status-ok { color: #bbf7d0; background: #14532d; }
+    [data-theme="dark"] .billing-status-pendente { color: #fde68a; background: #78350f; }
+    [data-theme="dark"] .billing-status-neutro { color: #cbd5e1; background: #334155; }
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.0/Sortable.min.js"></script>
@@ -2205,6 +2216,17 @@ include 'header.php';
                                 $link_google_agenda = trim((string) ($t['google_agenda_link'] ?? ''));
                                 $link_google_agenda_exibicao = $link_google_agenda !== '' ? $link_google_agenda : trim((string) ($t['google_event_link'] ?? ''));
                                 $cliente_exibicao = formatarNomeClienteExibicao($t['cliente_nome'] ?? '', $t['cliente_status'] ?? null, $t['cliente_data_fim'] ?? null);
+                                $nf = $t['emitir_nf'] ?? '';
+                                $boleto = $t['emitir_boleto'] ?? '';
+                                $tef = $t['usar_tef'] ?? '';
+                                $temConfiguracaoFat = $nf === 'Sim' || $boleto === 'Sim' || $tef === 'Sim';
+                                $infosFatCompletas = in_array($nf, ['Sim', 'Não'], true) && in_array($boleto, ['Sim', 'Não'], true) && in_array($tef, ['Sim', 'Não'], true);
+                                $faturamentoTreinamentoOk = $temConfiguracaoFat && $infosFatCompletas
+                                    && ($nf !== 'Sim' || ($t['configurado'] ?? '') === 'Sim')
+                                    && ($nf !== 'Sim' || !empty($t['tipo_nf']))
+                                    && ($boleto !== 'Sim' || ($t['boleto_configurado'] ?? '') === 'Sim')
+                                    && ($tef !== 'Sim' || ($t['tef_configurado'] ?? '') === 'Sim');
+                                $faturamentoSemEmissaoTreinamento = !$temConfiguracaoFat && $infosFatCompletas;
                                 // LÓGICA CORRIGIDA PARA VERIFICAR VENCIMENTO
                                 $isVencido = false;
 
@@ -2247,6 +2269,7 @@ include 'header.php';
                                                     style="font-size: 0.55rem; padding: 1.5px 3.5px; line-height: 1;">HOJE</span>
                                             <?php endif; ?>
                                         </div>
+                                        <div class="mt-1"><span class="billing-status <?= $faturamentoTreinamentoOk ? 'billing-status-ok' : ($faturamentoSemEmissaoTreinamento ? 'billing-status-neutro' : 'billing-status-pendente') ?>"><i class="bi <?= $faturamentoTreinamentoOk ? 'bi-check-circle-fill' : ($faturamentoSemEmissaoTreinamento ? 'bi-dash-circle' : 'bi-exclamation-circle-fill') ?>"></i><?= $faturamentoTreinamentoOk ? 'Tudo configurado' : ($faturamentoSemEmissaoTreinamento ? 'Não emite' : 'Pendente') ?></span></div>
                                     </td>
                                     <td class="fw-bold">
                                         <?php
@@ -2359,6 +2382,7 @@ include 'header.php';
                                                 data-id="<?= (int) $t['id_cliente'] ?>"
                                                 data-nf="<?= htmlspecialchars($t['emitir_nf'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
                                                 data-nf-configurado="<?= htmlspecialchars($t['configurado'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+                                                data-tipo-nf="<?= htmlspecialchars($t['tipo_nf'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
                                                 data-tef="<?= htmlspecialchars($t['usar_tef'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
                                                 data-tef-configurado="<?= htmlspecialchars($t['tef_configurado'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
                                                 data-boleto="<?= htmlspecialchars($t['emitir_boleto'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
@@ -4307,7 +4331,7 @@ include 'header.php';
                 <input type="hidden" name="id_cliente" id="faturamentoIdClienteTreinamentos">
                 <div class="row g-3">
                     <div class="col-md-6"><label class="form-label small fw-bold text-muted">Emitir NF?</label><select name="emitir_nf" id="faturamentoEmitirNfTreinamentos" class="form-select" onchange="alternarConfiguracaoFaturamentoTreinamentos('nf', this.value)"><option value="">Selecione</option><option value="Não">Não</option><option value="Sim">Sim</option></select></div>
-                    <div class="col-md-6"><div id="faturamentoDivNfConfiguradoTreinamentos" style="display:none"><label class="form-label small fw-bold text-muted">Já Configurado?</label><select name="configurado" id="faturamentoNfConfiguradoTreinamentos" class="form-select"><option value="">Selecione</option><option value="Não">Não</option><option value="Sim">Sim</option></select></div></div>
+                    <div class="col-md-6"><div id="faturamentoDivNfConfiguradoTreinamentos" style="display:none"><label class="form-label small fw-bold text-muted">Já Configurado?</label><select name="configurado" id="faturamentoNfConfiguradoTreinamentos" class="form-select"><option value="">Selecione</option><option value="Não">Não</option><option value="Sim">Sim</option></select><label for="faturamentoTipoNfTreinamentos" class="form-label small fw-bold text-muted mt-3">Tipo:</label><select name="tipo_nf" id="faturamentoTipoNfTreinamentos" class="form-select" disabled><option value="">Selecione o tipo de documento fiscal</option><option value="NF-e">NF-e</option><option value="NFC-e">NFC-e</option><option value="NFS-e">NFS-e</option><option value="NF-e + NFC-e">NF-e + NFC-e</option><option value="NF-e + NFS-e">NF-e + NFS-e</option><option value="NFC-e + NFS-e">NFC-e + NFS-e</option><option value="NF-e + NFC-e + NFS-e">NF-e + NFC-e + NFS-e</option></select></div></div>
                     <div class="col-md-6"><label class="form-label small fw-bold text-muted">Usará TEF?</label><select name="usar_tef" id="faturamentoUsarTefTreinamentos" class="form-select" onchange="alternarConfiguracaoFaturamentoTreinamentos('tef', this.value)"><option value="">Selecione</option><option value="Não">Não</option><option value="Sim">Sim</option></select></div>
                     <div class="col-md-6"><div id="faturamentoDivTefConfiguradoTreinamentos" style="display:none"><label class="form-label small fw-bold text-muted">TEF já Configurado?</label><select name="tef_configurado" id="faturamentoTefConfiguradoTreinamentos" class="form-select"><option value="">Selecione</option><option value="Não">Não</option><option value="Sim">Sim</option></select></div></div>
                     <div class="col-md-6"><label class="form-label small fw-bold text-muted">Emitir Boletos?</label><select name="emitir_boleto" id="faturamentoEmitirBoletoTreinamentos" class="form-select" onchange="alternarConfiguracaoFaturamentoTreinamentos('boleto', this.value)"><option value="">Selecione</option><option value="Não">Não</option><option value="Sim">Sim</option></select></div>
@@ -4337,6 +4361,12 @@ function alternarConfiguracaoFaturamentoTreinamentos(tipo, valor) {
     div.style.display = deveExibir ? 'block' : 'none';
     select.disabled = !deveExibir;
     if (!deveExibir) select.value = '';
+    if (tipo === 'nf') {
+        const tipoNf = document.getElementById('faturamentoTipoNfTreinamentos');
+        tipoNf.disabled = !deveExibir;
+        tipoNf.required = deveExibir;
+        if (!deveExibir) tipoNf.value = '';
+    }
 }
 
 function abrirModalFaturamentoTreinamento(botao) {
@@ -4345,6 +4375,7 @@ function abrirModalFaturamentoTreinamento(botao) {
     [
         ['faturamentoEmitirNfTreinamentos', botao.dataset.nf],
         ['faturamentoNfConfiguradoTreinamentos', botao.dataset.nfConfigurado],
+        ['faturamentoTipoNfTreinamentos', botao.dataset.tipoNf],
         ['faturamentoUsarTefTreinamentos', botao.dataset.tef],
         ['faturamentoTefConfiguradoTreinamentos', botao.dataset.tefConfigurado],
         ['faturamentoEmitirBoletoTreinamentos', botao.dataset.boleto],

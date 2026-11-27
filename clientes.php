@@ -9,6 +9,9 @@ foreach (['usar_tef', 'tef_configurado'] as $colunaTef) {
         $pdo->exec("ALTER TABLE clientes ADD COLUMN `{$colunaTef}` VARCHAR(10) NULL DEFAULT NULL");
     }
 }
+if (!$pdo->query("SHOW COLUMNS FROM clientes LIKE " . $pdo->quote('tipo_nf'))->fetch(PDO::FETCH_ASSOC)) {
+    $pdo->exec("ALTER TABLE clientes ADD COLUMN `tipo_nf` VARCHAR(100) NULL DEFAULT NULL");
+}
 
 // 1. DEFINIR VARIÁVEIS COM VALORES PADRÃO
 $view_mode = isset($_GET['view']) ? $_GET['view'] : 'cards';
@@ -16,9 +19,10 @@ $filtro = isset($_GET['filtro']) ? trim($_GET['filtro']) : '';
 $estagio = isset($_GET['estagio']) ? $_GET['estagio'] : 'integracao';
 $busca = isset($_GET['busca']) ? trim($_GET['busca']) : '';
 $mostrar_encerrados = isset($_GET['mostrar_encerrados']) ? $_GET['mostrar_encerrados'] : '0';
+$faturamentoPendente = ($_GET['faturamento'] ?? '') === 'pendente';
 
 // Ao realizar uma busca, queremos procurar em TODOS os estágios simultaneamente
-if (!empty($busca)) {
+if (!empty($busca) || $faturamentoPendente) {
     $estagio = '';
 }
 
@@ -134,6 +138,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     }
     $emitir_nf = in_array($_POST['emitir_nf'] ?? '', ['Sim', "N\xC3\xA3o"], true) ? $_POST['emitir_nf'] : null;
     $configurado = $emitir_nf === 'Sim' && in_array($_POST['configurado'] ?? '', ['Sim', "N\xC3\xA3o"], true) ? $_POST['configurado'] : null;
+    $tiposNfPermitidos = ['NF-e', 'NFC-e', 'NFS-e', 'NF-e + NFC-e', 'NF-e + NFS-e', 'NFC-e + NFS-e', 'NF-e + NFC-e + NFS-e'];
+    $tipo_nf = $emitir_nf === 'Sim' && in_array($_POST['tipo_nf'] ?? '', $tiposNfPermitidos, true) ? $_POST['tipo_nf'] : null;
     $emitir_boleto = in_array($_POST['emitir_boleto'] ?? '', ['Sim', "N\xC3\xA3o"], true) ? $_POST['emitir_boleto'] : null;
     $boleto_configurado = $emitir_boleto === 'Sim' && in_array($_POST['boleto_configurado'] ?? '', ['Sim', "N\xC3\xA3o"], true) ? $_POST['boleto_configurado'] : null;
     $usar_tef = in_array($_POST['usar_tef'] ?? '', ['Sim', "N\xC3\xA3o"], true) ? $_POST['usar_tef'] : null;
@@ -162,7 +168,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             $stmt = $pdo->prepare("UPDATE `clientes` SET 
                 `fantasia`=?, `servidor`=?, `vendedor`=?, `telefone_ddd`=?, 
                 `data_inicio`=?, `data_fim`=?, `data_previsao_encerramento`=?, `id_cliente_api`=?, 
-                `emitir_nf`=?, `configurado`=?, `emitir_boleto`=?, `boleto_configurado`=?, `usar_tef`=?, `tef_configurado`=?, `num_licencas`=?, `anexo`=?, `chamados`=?, `recursos`=?, `link_videos`=?, `serial`=?, `cnpj`=?, `uf`=?
+                `emitir_nf`=?, `configurado`=?, `tipo_nf`=?, `emitir_boleto`=?, `boleto_configurado`=?, `usar_tef`=?, `tef_configurado`=?, `num_licencas`=?, `anexo`=?, `chamados`=?, `recursos`=?, `link_videos`=?, `serial`=?, `cnpj`=?, `uf`=?
                 WHERE `id_cliente`=?");
             $stmt->execute([
                 $fantasia,
@@ -175,6 +181,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 $id_cliente_api,
                 $emitir_nf,
                 $configurado,
+                $tipo_nf,
                 $emitir_boleto,
                 $boleto_configurado,
                 $usar_tef,
@@ -199,8 +206,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             $stmt = $pdo->prepare("INSERT INTO `clientes` (
                 `fantasia`, `servidor`, `vendedor`, `telefone_ddd`, 
                 `data_inicio`, `data_fim`, `data_previsao_encerramento`, `id_cliente_api`,
-                `emitir_nf`, `configurado`, `emitir_boleto`, `boleto_configurado`, `usar_tef`, `tef_configurado`, `num_licencas`, `anexo`, `chamados`, `recursos`, `link_videos`, `serial`, `cnpj`, `uf`, `link_drive`
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                `emitir_nf`, `configurado`, `tipo_nf`, `emitir_boleto`, `boleto_configurado`, `usar_tef`, `tef_configurado`, `num_licencas`, `anexo`, `chamados`, `recursos`, `link_videos`, `serial`, `cnpj`, `uf`, `link_drive`
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
             $stmt->execute([
                 $fantasia,
                 $servidor,
@@ -212,6 +219,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 $id_cliente_api,
                 $emitir_nf,
                 $configurado,
+                $tipo_nf,
                 $emitir_boleto,
                 $boleto_configurado,
                 $usar_tef,
@@ -359,6 +367,28 @@ $sql .= " GROUP BY c.id_cliente ORDER BY c.data_inicio DESC";
 $stmt = $pdo->prepare($sql);
 $stmt->execute($params);
 $todos_clientes = $stmt->fetchAll();
+
+// Mantém o mesmo critério do Farol em relatorios.php para exibir o status do faturamento.
+$obterStatusFaturamento = static function (array $cliente): array {
+    $nf = $cliente['emitir_nf'] ?? '';
+    $boleto = $cliente['emitir_boleto'] ?? '';
+    $tef = $cliente['usar_tef'] ?? '';
+    $temConfiguracao = $nf === 'Sim' || $boleto === 'Sim' || $tef === 'Sim';
+    $informacoesCompletas = in_array($nf, ['Sim', 'Não'], true)
+        && in_array($boleto, ['Sim', 'Não'], true)
+        && in_array($tef, ['Sim', 'Não'], true);
+    $configurado = $temConfiguracao
+        && $informacoesCompletas
+        && ($nf !== 'Sim' || ($cliente['configurado'] ?? '') === 'Sim')
+        && ($nf !== 'Sim' || !empty($cliente['tipo_nf']))
+        && ($boleto !== 'Sim' || ($cliente['boleto_configurado'] ?? '') === 'Sim')
+        && ($tef !== 'Sim' || ($cliente['tef_configurado'] ?? '') === 'Sim');
+    $semEmissao = !$temConfiguracao && $informacoesCompletas;
+
+    if ($configurado) return ['label' => 'Tudo configurado', 'class' => 'billing-status-ok', 'icon' => 'bi-check-circle-fill'];
+    if ($semEmissao) return ['label' => 'Não emite', 'class' => 'billing-status-neutro', 'icon' => 'bi-dash-circle'];
+    return ['label' => 'Pendente', 'class' => 'billing-status-pendente', 'icon' => 'bi-exclamation-circle-fill'];
+};
 
 // Permite abrir o modal de edição diretamente a partir do relatório de faturamento.
 $clienteAbrirFaturamento = null;
@@ -634,6 +664,15 @@ foreach ($todos_clientes as $cl) {
     }
 }
 
+if ($faturamentoPendente) {
+    $clientes_filtrados = array_values(array_filter($clientes_filtrados, static function (array $cliente) use ($obterStatusFaturamento): bool {
+        return $obterStatusFaturamento($cliente)['label'] === 'Pendente';
+    }));
+}
+$totalFaturamentoPendente = count(array_filter($todos_clientes, static function (array $cliente) use ($obterStatusFaturamento): bool {
+    return $obterStatusFaturamento($cliente)['label'] === 'Pendente';
+}));
+
 include 'header.php';
 ?>
 
@@ -731,6 +770,14 @@ body, html {
     display: flex;
     flex-direction: column;
 }
+
+.billing-status { display: inline-flex; align-items: center; gap: .35rem; border-radius: 999px; padding: .3rem .65rem; font-size: .72rem; font-weight: 750; white-space: nowrap; }
+.billing-status-ok { color: #166534; background: #dcfce7; }
+.billing-status-pendente { color: #92400e; background: #fef3c7; }
+.billing-status-neutro { color: #475569; background: #e2e8f0; }
+[data-theme="dark"] .billing-status-ok { color: #bbf7d0; background: #14532d; }
+[data-theme="dark"] .billing-status-pendente { color: #fde68a; background: #78350f; }
+[data-theme="dark"] .billing-status-neutro { color: #cbd5e1; background: #334155; }
 
 .client-card-premium:hover {
     transform: translateY(-5px);
@@ -963,7 +1010,7 @@ body, html {
             <p class="text-muted small mb-0">Controle total do fluxo de implantação.</p>
         </div>
         <div class="d-flex align-items-center gap-2">
-            <a href="clientes.php?mostrar_encerrados=<?= $mostrar_encerrados == '1' ? '0' : '1' ?>&view=<?= urlencode($view_mode) ?>&busca=<?= urlencode($busca) ?>&estagio="
+            <a href="clientes.php?mostrar_encerrados=<?= $mostrar_encerrados == '1' ? '0' : '1' ?>&view=<?= urlencode($view_mode) ?>&busca=<?= urlencode($busca) ?>&estagio=&faturamento=<?= $faturamentoPendente ? 'pendente' : '' ?>"
                class="btn btn-outline-primary btn-modern px-3">
                 <i class="bi <?= $mostrar_encerrados == '1' ? 'bi-eye-slash text-danger' : 'bi-eye text-success' ?>"></i>
                 Ver Ativos/Encerrados
@@ -976,6 +1023,13 @@ body, html {
 
     <!-- Status Filter Grid -->
     <div class="status-pill-grid gsap-reveal">
+        <div class="status-pill-card <?= $faturamentoPendente ? 'active' : '' ?>" onclick="window.location.href='clientes.php?faturamento=<?= $faturamentoPendente ? '' : 'pendente' ?>&estagio=&view=<?= urlencode($view_mode) ?>&mostrar_encerrados=<?= urlencode($mostrar_encerrados) ?>&busca=<?= urlencode($busca) ?>'">
+            <span><i class="bi bi-exclamation-circle me-1 text-warning"></i>Faturamento pendente</span>
+            <h2 class="text-warning"><?= $totalFaturamentoPendente ?></h2>
+            <div class="progress mt-2" style="height: 4px; background: rgba(245, 158, 11, 0.1);">
+                <div class="progress-bar bg-warning" style="width: 100%"></div>
+            </div>
+        </div>
         <?php if ($mostrar_encerrados == '1'): ?>
         <div class="status-pill-card <?= $estagio == '' ? 'active' : '' ?>" onclick="window.location.href='clientes.php?estagio=&view=<?= $view_mode ?>&mostrar_encerrados=<?= $mostrar_encerrados ?>'">
             <span>Ativos</span>
@@ -1041,6 +1095,7 @@ body, html {
                 <input type="hidden" name="view" value="<?= $view_mode ?>">
                 <input type="hidden" name="estagio" value="<?= $estagio ?>">
                 <input type="hidden" name="mostrar_encerrados" value="<?= $mostrar_encerrados ?>">
+                <input type="hidden" name="faturamento" value="<?= $faturamentoPendente ? 'pendente' : '' ?>">
             </form>
         </div>
         <div class="d-flex gap-2 ms-auto">
@@ -1075,6 +1130,7 @@ body, html {
                     : null;
                 $dias_restantes = $tem_previsao ? ($dias_previsao - $d) : null;
                 $cliente_encerrado = (!empty($c['data_fim']) && $c['data_fim'] !== '0000-00-00');
+                $statusFaturamento = $obterStatusFaturamento($c);
 
                 $status_config = [
                     'integracao' => ['label' => 'Integração', 'class' => 'bg-info bg-opacity-10 text-info', 'icon' => 'bi-rocket-takeoff'],
@@ -1102,6 +1158,7 @@ body, html {
                             <i class="bi <?= $cfg['icon'] ?> me-1"></i> <?= $cfg['label'] ?>
                         </span>
                     </div>
+                    <div class="mb-3"><span class="billing-status <?= $statusFaturamento['class'] ?>"><i class="bi <?= $statusFaturamento['icon'] ?>"></i><?= $statusFaturamento['label'] ?></span></div>
 
                     <div class="client-meta">
                         <div class="d-flex align-items-center mb-1">
@@ -1208,6 +1265,7 @@ body, html {
                                     data-uf="<?= htmlspecialchars($c['uf'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
                                     data-nf="<?= $c['emitir_nf'] ?>" 
                                     data-cfg="<?= $c['configurado'] ?>"
+                                    data-tipo-nf="<?= htmlspecialchars($c['tipo_nf'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
                                     data-emitir-boleto="<?= $c['emitir_boleto'] ?? '' ?>"
                                     data-boleto-configurado="<?= $c['boleto_configurado'] ?? '' ?>" 
                                     data-tef="<?= htmlspecialchars($c['usar_tef'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
@@ -1231,6 +1289,14 @@ body, html {
                             <?php $idApiChamados = extrairIdClienteApi($c); ?>
                             <button type="button" class="btn btn-sm btn-action chamados btn-suporte-cliente"
                                     data-id-api="<?= htmlspecialchars($idApiChamados, ENT_QUOTES, 'UTF-8') ?>"
+                                    data-faturamento-nf="<?= htmlspecialchars($c['emitir_nf'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+                                    data-faturamento-nf-configurado="<?= htmlspecialchars($c['configurado'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+                                    data-faturamento-tipo-nf="<?= htmlspecialchars($c['tipo_nf'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+                                    data-faturamento-tef="<?= htmlspecialchars($c['usar_tef'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+                                    data-faturamento-tef-configurado="<?= htmlspecialchars($c['tef_configurado'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+                                    data-faturamento-boleto="<?= htmlspecialchars($c['emitir_boleto'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+                                    data-faturamento-boleto-configurado="<?= htmlspecialchars($c['boleto_configurado'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+                                    data-faturamento-status="<?= htmlspecialchars($statusFaturamento['label'], ENT_QUOTES, 'UTF-8') ?>"
                                     data-treinamentos-total="<?= (int)($c['treinamentos_total_historico'] ?? 0) ?>"
                                     data-treinamentos-realizados="<?= (int)($c['treinamentos_realizados_historico'] ?? 0) ?>"
                                     data-treinamentos-cancelados="<?= (int)($c['treinamentos_cancelados_historico'] ?? 0) ?>"
@@ -1325,6 +1391,7 @@ body, html {
                                 <?php foreach ($clientes_filtrados as $c): 
                                     $d = (new DateTime($c['data_inicio']))->diff(new DateTime())->days;
                                     $cliente_encerrado = (!empty($c['data_fim']) && $c['data_fim'] !== '0000-00-00');
+                                    $statusFaturamento = $obterStatusFaturamento($c);
 
                                     $status_config = [
                                         'integracao' => ['label' => 'Integração', 'class' => 'bg-info bg-opacity-10 text-info', 'icon' => 'bi-rocket-takeoff'],
@@ -1346,6 +1413,7 @@ body, html {
                                 <tr>
                                     <td class="ps-4">
                                         <div class="fw-bold"><?= htmlspecialchars($c['fantasia']) ?></div>
+                                        <span class="billing-status <?= $statusFaturamento['class'] ?> mt-1"><i class="bi <?= $statusFaturamento['icon'] ?>"></i><?= $statusFaturamento['label'] ?></span>
                                         <div class="text-muted small"><?= date('d/m/Y', strtotime($c['data_inicio'])) ?></div>
                                     </td>
                                     <td>
@@ -1393,6 +1461,7 @@ body, html {
                                                     data-obs="<?= htmlspecialchars($c['observacao']) ?>" 
                                                     data-nf="<?= $c['emitir_nf'] ?>" 
                                                     data-cfg="<?= $c['configurado'] ?>"
+                                                    data-tipo-nf="<?= htmlspecialchars($c['tipo_nf'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
                                     data-emitir-boleto="<?= $c['emitir_boleto'] ?? '' ?>"
                                     data-boleto-configurado="<?= $c['boleto_configurado'] ?? '' ?>" 
                                                     data-tef="<?= htmlspecialchars($c['usar_tef'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
@@ -1416,6 +1485,14 @@ body, html {
                                             <?php $idApiChamadosTabela = extrairIdClienteApi($c); ?>
                                             <button type="button" class="btn btn-sm btn-action chamados btn-suporte-cliente"
                                                     data-id-api="<?= htmlspecialchars($idApiChamadosTabela, ENT_QUOTES, 'UTF-8') ?>"
+                                                    data-faturamento-nf="<?= htmlspecialchars($c['emitir_nf'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+                                                    data-faturamento-nf-configurado="<?= htmlspecialchars($c['configurado'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+                                                    data-faturamento-tipo-nf="<?= htmlspecialchars($c['tipo_nf'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+                                                    data-faturamento-tef="<?= htmlspecialchars($c['usar_tef'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+                                                    data-faturamento-tef-configurado="<?= htmlspecialchars($c['tef_configurado'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+                                                    data-faturamento-boleto="<?= htmlspecialchars($c['emitir_boleto'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+                                                    data-faturamento-boleto-configurado="<?= htmlspecialchars($c['boleto_configurado'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+                                                    data-faturamento-status="<?= htmlspecialchars($statusFaturamento['label'], ENT_QUOTES, 'UTF-8') ?>"
                                                     data-treinamentos-total="<?= (int)($c['treinamentos_total_historico'] ?? 0) ?>"
                                                     data-treinamentos-realizados="<?= (int)($c['treinamentos_realizados_historico'] ?? 0) ?>"
                                                     data-treinamentos-cancelados="<?= (int)($c['treinamentos_cancelados_historico'] ?? 0) ?>"
@@ -1500,6 +1577,7 @@ body, html {
         data-id-cliente-api="<?= htmlspecialchars($clienteAbrirFaturamento['id_cliente_api'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
         data-nf="<?= htmlspecialchars($clienteAbrirFaturamento['emitir_nf'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
         data-cfg="<?= htmlspecialchars($clienteAbrirFaturamento['configurado'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+        data-tipo-nf="<?= htmlspecialchars($clienteAbrirFaturamento['tipo_nf'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
         data-emitir-boleto="<?= htmlspecialchars($clienteAbrirFaturamento['emitir_boleto'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
         data-boleto-configurado="<?= htmlspecialchars($clienteAbrirFaturamento['boleto_configurado'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
         data-tef="<?= htmlspecialchars($clienteAbrirFaturamento['usar_tef'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
@@ -1680,7 +1758,7 @@ body, html {
 
                 <div class="dashboard-section p-4 mt-4" id="div_faturamento_cliente">
                     <h6 class="text-main fw-bold mb-1 d-flex align-items-center">
-                        <i class="bi bi-receipt me-2"></i> Faturamento do Cliente
+                        <i class="bi bi-receipt me-2"></i> Faturamento do Cliente <span id="billingStatusModal" class="billing-status billing-status-pendente ms-2">Pendente</span>
                     </h6>
                     <p class="text-muted small mb-3">Prefer&ecirc;ncias de emiss&atilde;o e configura&ccedil;&atilde;o fiscal e de cobran&ccedil;a.</p>
                     <div class="row g-3">
@@ -1695,6 +1773,17 @@ body, html {
                                 <label class="form-label small fw-bold text-muted">J&#225; Configurado?</label>
                                 <select name="configurado" id="configurado" class="form-select bg-warning bg-opacity-10 border-warning border-opacity-25">
                                     <option value="">Selecione</option><option value="N&#227;o">N&#227;o</option><option value="Sim">Sim</option>
+                                </select>
+                                <label for="tipo_nf" class="form-label small fw-bold text-muted mt-3">Tipo:</label>
+                                <select name="tipo_nf" id="tipo_nf" class="form-select">
+                                    <option value="">Selecione o tipo de documento fiscal</option>
+                                    <option value="NF-e">NF-e</option>
+                                    <option value="NFC-e">NFC-e</option>
+                                    <option value="NFS-e">NFS-e</option>
+                                    <option value="NF-e + NFC-e">NF-e + NFC-e</option>
+                                    <option value="NF-e + NFS-e">NF-e + NFS-e</option>
+                                    <option value="NFC-e + NFS-e">NFC-e + NFS-e</option>
+                                    <option value="NF-e + NFC-e + NFS-e">NF-e + NFC-e + NFS-e</option>
                                 </select>
                             </div>
                         </div>
@@ -1838,6 +1927,36 @@ body, html {
                 </div>
             </div>
             <div class="modal-body p-4" style="background: var(--bg-body); min-height: 430px;">
+                <section class="support-ticket-card mb-4" aria-label="Faturamento do cliente">
+                    <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap mb-3">
+                        <h6 class="fw-bold text-main mb-0"><i class="bi bi-receipt me-2 text-info"></i>Faturamento do Cliente</h6>
+                        <span class="billing-status billing-status-pendente" id="supportBillingStatus">Não informado</span>
+                    </div>
+                    <div class="support-ticket-details">
+                        <div class="support-ticket-detail"><div class="text-muted small mb-1">Emitir NF?</div><div class="fw-medium" id="supportBillingNf">Não informado</div></div>
+                        <div class="support-ticket-detail"><div class="text-muted small mb-1">NF já configurada?</div><div class="fw-medium" id="supportBillingNfConfigured">Não informado</div></div>
+                        <div class="support-ticket-detail"><div class="text-muted small mb-1">Tipo:</div><div class="fw-medium" id="supportBillingNfType">Não informado</div></div>
+                        <div class="support-ticket-detail"><div class="text-muted small mb-1">Usará TEF?</div><div class="fw-medium" id="supportBillingTef">Não informado</div></div>
+                        <div class="support-ticket-detail"><div class="text-muted small mb-1">TEF já configurado?</div><div class="fw-medium" id="supportBillingTefConfigured">Não informado</div></div>
+                        <div class="support-ticket-detail"><div class="text-muted small mb-1">Emitir boletos?</div><div class="fw-medium" id="supportBillingBoleto">Não informado</div></div>
+                        <div class="support-ticket-detail"><div class="text-muted small mb-1">Boleto já configurado?</div><div class="fw-medium" id="supportBillingBoletoConfigured">Não informado</div></div>
+                    </div>
+                </section>
+
+                <section class="mb-4" aria-live="polite">
+                    <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap mb-2">
+                        <h6 class="fw-bold text-main mb-0"><i class="bi bi-chat-left-text me-2 text-info"></i>Acompanhamentos <span class="badge rounded-pill bg-info-subtle text-info ms-1" id="supportFollowupsTotal">0</span></h6>
+                        <span class="small text-muted" id="supportFollowupsUpdated">Aguardando consulta</span>
+                    </div>
+                    <div id="supportFollowupsLoading" class="py-4 text-center">
+                        <div class="spinner-border spinner-border-sm text-info me-2" aria-hidden="true"></div>
+                        <span class="small text-muted">Carregando acompanhamentos...</span>
+                    </div>
+                    <div id="supportFollowupsError" class="alert alert-danger d-none" role="alert"></div>
+                    <div id="supportFollowupsEmpty" class="alert alert-light border text-muted small d-none mb-0">Nenhum acompanhamento registrado para este cliente.</div>
+                    <div id="supportFollowupsList" class="d-grid gap-3"></div>
+                </section>
+
                 <div class="row g-3 mb-4" id="supportTicketsSummary" hidden>
                     <div class="col-12 col-sm-4">
                         <div class="dash-kpi-card py-3">
@@ -2307,9 +2426,10 @@ body, html {
             .replace(/\b\w/g, letra => letra.toUpperCase());
     }
 
-    let chamadosSuporteAtivos = { idApi: '', fantasia: '', statusImplantacao: '', recursos: '', totalTreinamentos: 0, treinamentosRealizados: 0, treinamentosCancelados: 0, chamados: [], origem: 'api' };
+    let chamadosSuporteAtivos = { idApi: '', fantasia: '', statusImplantacao: '', recursos: '', faturamento: {}, totalTreinamentos: 0, treinamentosRealizados: 0, treinamentosCancelados: 0, chamados: [], acompanhamentos: [], origem: 'api', chamadosStatus: 'idle', acompanhamentosStatus: 'idle', exportando: false };
     const descricoesCompletasChamadosCliente = new Map();
     let requisicaoChamadosSuporte = 0;
+    let requisicaoAcompanhamentosCliente = 0;
 
     function classificarStatusChamadoCliente(status) {
         const normalizado = String(status || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -2332,6 +2452,143 @@ body, html {
             hour: '2-digit',
             minute: '2-digit'
         });
+    }
+
+    function formatarDataAcompanhamento(acompanhamento) {
+        const data = acompanhamento.DATA ? new Date(String(acompanhamento.DATA)) : null;
+        const dataFormatada = data && !Number.isNaN(data.getTime())
+            ? data.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })
+            : String(acompanhamento.DATA || 'Data não informada');
+        const horaTexto = String(acompanhamento.HORAREAL_RETORNO || '');
+        const hora = horaTexto ? new Date(horaTexto) : null;
+        const horaFormatada = hora && !Number.isNaN(hora.getTime())
+            ? hora.toLocaleTimeString('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' })
+            : '';
+        return `${dataFormatada}${horaFormatada ? ` às ${horaFormatada}` : ''}`;
+    }
+
+    function atualizarBotaoExportarRelatorio() {
+        const botao = document.getElementById('supportTicketsExport');
+        botao.disabled = chamadosSuporteAtivos.exportando
+            || chamadosSuporteAtivos.chamadosStatus !== 'success'
+            || chamadosSuporteAtivos.acompanhamentosStatus !== 'success';
+    }
+
+    function valorConfiguracaoFaturamento(utiliza, configurado) {
+        if (utiliza === 'Não') return 'Não se aplica (não utiliza)';
+        return configurado || 'Não informado';
+    }
+
+    function valorTipoDocumentoFiscal(faturamento) {
+        if (faturamento.nf === 'Não') return 'Não se aplica (não emite NF)';
+        return faturamento.tipoNf || 'Não informado';
+    }
+
+    function exibirFaturamentoCliente(faturamento) {
+        const campos = {
+            nf: 'supportBillingNf',
+            nfConfigurado: 'supportBillingNfConfigured',
+            tef: 'supportBillingTef',
+            boleto: 'supportBillingBoleto',
+        };
+        Object.entries(campos).forEach(([chave, id]) => {
+            document.getElementById(id).textContent = faturamento[chave] || 'Não informado';
+        });
+        document.getElementById('supportBillingTefConfigured').textContent =
+            valorConfiguracaoFaturamento(faturamento.tef, faturamento.tefConfigurado);
+        document.getElementById('supportBillingBoletoConfigured').textContent =
+            valorConfiguracaoFaturamento(faturamento.boleto, faturamento.boletoConfigurado);
+        document.getElementById('supportBillingNfType').textContent = valorTipoDocumentoFiscal(faturamento);
+
+        const status = faturamento.status || 'Não informado';
+        const badge = document.getElementById('supportBillingStatus');
+        const classeStatus = status === 'Tudo configurado'
+            ? 'billing-status-ok'
+            : (status === 'Não emite' ? 'billing-status-neutro' : 'billing-status-pendente');
+        badge.className = `billing-status ${classeStatus}`;
+        badge.textContent = status;
+    }
+
+    function renderizarAcompanhamentoCliente(acompanhamento) {
+        const id = acompanhamento.ID ?? '—';
+        const responsavel = acompanhamento.RESPONSAVEL || 'Não informado';
+        const idResponsavel = acompanhamento.ID_RESPONSAVEL || '';
+        const tipo = acompanhamento.TIPOACOMP || 'Tipo não informado';
+        const descricao = acompanhamento.DESCRICAO || 'Sem descrição registrada.';
+        const pendente = ['T', '1', 'TRUE', 'S', 'SIM'].includes(String(acompanhamento.PENDENTE ?? '').trim().toUpperCase());
+        const anexos = Array.isArray(acompanhamento.ANEXOS) ? acompanhamento.ANEXOS.length : 0;
+        const detalhesAnexos = anexos
+            ? `<details class="mt-2"><summary class="small fw-semibold text-primary" style="cursor:pointer">Ver anexos (${anexos})</summary><pre class="small text-muted mt-2 mb-0">${escaparHtmlChamadosCliente(JSON.stringify(acompanhamento.ANEXOS, null, 2))}</pre></details>`
+            : '';
+
+        return `<article class="support-ticket-card">
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+                <span class="badge rounded-pill bg-primary-subtle text-primary">Acompanhamento #${escaparHtmlChamadosCliente(id)}</span>
+                <span class="badge rounded-pill ${pendente ? 'bg-warning-subtle text-warning-emphasis' : 'bg-success-subtle text-success'}">${pendente ? 'Pendente' : 'Não pendente'}</span>
+                <span class="badge rounded-pill bg-secondary-subtle text-secondary">${escaparHtmlChamadosCliente(tipo)}</span>
+            </div>
+            <div class="d-flex flex-wrap gap-3 small text-muted mt-2">
+                <span><i class="bi bi-calendar3 me-1"></i>${escaparHtmlChamadosCliente(formatarDataAcompanhamento(acompanhamento))}</span>
+                <span><i class="bi bi-person me-1"></i>${escaparHtmlChamadosCliente(responsavel)}${idResponsavel ? ` (ID ${escaparHtmlChamadosCliente(idResponsavel)})` : ''}</span>
+            </div>
+            <p class="support-ticket-description text-main mt-3 mb-0">${escaparHtmlChamadosCliente(descricao)}</p>
+            ${detalhesAnexos}
+        </article>`;
+    }
+
+    function exibirAcompanhamentosCliente(acompanhamentos, origem, geradoEm) {
+        chamadosSuporteAtivos.acompanhamentos = acompanhamentos;
+        document.getElementById('supportFollowupsTotal').textContent = acompanhamentos.length.toLocaleString('pt-BR');
+        document.getElementById('supportFollowupsUpdated').textContent = `${origem === 'cache' ? 'Cache local' : 'GestãoPro'}${geradoEm ? ` · ${geradoEm}` : ''}`;
+        document.getElementById('supportFollowupsLoading').classList.add('d-none');
+        document.getElementById('supportFollowupsError').classList.add('d-none');
+        document.getElementById('supportFollowupsList').innerHTML = acompanhamentos.map(renderizarAcompanhamentoCliente).join('');
+        document.getElementById('supportFollowupsEmpty').classList.toggle('d-none', acompanhamentos.length > 0);
+    }
+
+    async function consultarAcompanhamentosCliente(idApi, forcar = false) {
+        const query = new URLSearchParams({ endpoint: 'acompanhamentos_cliente', id_cliente_api: idApi });
+        if (forcar) query.set('forcar', '1');
+        const resposta = await fetch(`api_gestaopro_bridge.php?${query.toString()}`, {
+            headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+        });
+        const json = await resposta.json();
+        if (!resposta.ok || !json.sucesso) {
+            throw new Error(json.erro || 'Não foi possível carregar os acompanhamentos deste cliente.');
+        }
+        if (!Array.isArray(json.dados)) {
+            throw new Error('A resposta da API não contém uma lista válida de acompanhamentos.');
+        }
+        return json;
+    }
+
+    async function carregarAcompanhamentosCliente(idApi, forcar = false) {
+        const requisicao = ++requisicaoAcompanhamentosCliente;
+        chamadosSuporteAtivos.acompanhamentosStatus = 'loading';
+        atualizarBotaoExportarRelatorio();
+        document.getElementById('supportFollowupsLoading').classList.remove('d-none');
+        document.getElementById('supportFollowupsError').classList.add('d-none');
+        document.getElementById('supportFollowupsEmpty').classList.add('d-none');
+        document.getElementById('supportFollowupsList').innerHTML = '';
+        document.getElementById('supportFollowupsUpdated').textContent = 'Consultando GestãoPro...';
+
+        try {
+            const json = await consultarAcompanhamentosCliente(idApi, forcar);
+            if (requisicao !== requisicaoAcompanhamentosCliente || chamadosSuporteAtivos.idApi !== idApi) return;
+            exibirAcompanhamentosCliente(json.dados, json.origem || 'api', json.gerado_em || '');
+            chamadosSuporteAtivos.acompanhamentosStatus = 'success';
+        } catch (erro) {
+            if (requisicao !== requisicaoAcompanhamentosCliente || chamadosSuporteAtivos.idApi !== idApi) return;
+            chamadosSuporteAtivos.acompanhamentosStatus = 'error';
+            document.getElementById('supportFollowupsLoading').classList.add('d-none');
+            document.getElementById('supportFollowupsUpdated').textContent = 'Falha na consulta';
+            const error = document.getElementById('supportFollowupsError');
+            error.textContent = `Falha ao carregar os acompanhamentos: ${erro.message || 'erro desconhecido'}`;
+            error.classList.remove('d-none');
+            console.error('Erro ao carregar acompanhamentos do cliente:', erro);
+        } finally {
+            if (requisicao === requisicaoAcompanhamentosCliente) atualizarBotaoExportarRelatorio();
+        }
     }
 
     function atualizarResumoChamadosCliente(chamados) {
@@ -2406,6 +2663,20 @@ body, html {
             .join('\r\n\r\n' + '='.repeat(72) + '\r\n\r\n');
     }
 
+    function formatarAcompanhamentoParaTxt(acompanhamento) {
+        const pendente = ['T', '1', 'TRUE', 'S', 'SIM'].includes(String(acompanhamento.PENDENTE ?? '').trim().toUpperCase());
+        const anexos = Array.isArray(acompanhamento.ANEXOS) ? acompanhamento.ANEXOS : [];
+        return [
+            `ACOMPANHAMENTO #${acompanhamento.ID ?? 'Sem número'}`,
+            `- Data: ${formatarDataAcompanhamento(acompanhamento)}`,
+            `- Tipo: ${acompanhamento.TIPOACOMP || 'Não informado'}`,
+            `- Status: ${pendente ? 'Pendente' : 'Não pendente'}`,
+            `- Responsável: ${acompanhamento.RESPONSAVEL || 'Não informado'}${acompanhamento.ID_RESPONSAVEL ? ` (ID ${acompanhamento.ID_RESPONSAVEL})` : ''}`,
+            `- Anexos: ${anexos.length ? JSON.stringify(anexos) : 'Nenhum'}`,
+            `- Descrição: ${acompanhamento.DESCRICAO || 'Sem descrição registrada.'}`
+        ].join('\r\n');
+    }
+
     async function obterDescricaoCompletaChamadoCliente(chamado) {
         const id = campoChamadoCliente(chamado, ['ID', 'ID_CHAMADO', 'id_chamado', 'numero', 'ticket_id']);
         if (id === '') return campoChamadoCliente(chamado, ['DESCRICAO', 'DESCRICAO_PROBLEMA', 'MENSAGEM', 'descricao']);
@@ -2423,26 +2694,35 @@ body, html {
     }
 
     async function exportarChamadosSuporteTxt() {
-        const { idApi, fantasia, statusImplantacao, recursos, totalTreinamentos, treinamentosRealizados, treinamentosCancelados } = chamadosSuporteAtivos;
+        const { idApi, fantasia, statusImplantacao, recursos, faturamento, totalTreinamentos, treinamentosRealizados, treinamentosCancelados } = chamadosSuporteAtivos;
         let chamados = chamadosSuporteAtivos.chamados;
-        if (!chamados.length) return;
+        let acompanhamentos = chamadosSuporteAtivos.acompanhamentos;
+        if (chamadosSuporteAtivos.chamadosStatus !== 'success' || chamadosSuporteAtivos.acompanhamentosStatus !== 'success') return;
 
         const botaoExportar = document.getElementById('supportTicketsExport');
+        chamadosSuporteAtivos.exportando = true;
+        atualizarBotaoExportarRelatorio();
         botaoExportar.disabled = true;
         const textoOriginal = botaoExportar.innerHTML;
-        botaoExportar.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>Carregando descrições...';
+        botaoExportar.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>Preparando relatório...';
         try {
-            // Busca a lista novamente sem usar o cache para não exportar uma leitura desatualizada.
+            // Atualiza as duas fontes para que o relatório use o histórico mais recente.
             const query = new URLSearchParams({ endpoint: 'chamados_cliente', id_cliente_api: idApi, forcar: '1' });
-            const respostaLista = await fetch(`api_gestaopro_bridge.php?${query.toString()}`, { headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' } }).then(r => r.json());
+            const [respostaLista, respostaAcompanhamentos] = await Promise.all([
+                fetch(`api_gestaopro_bridge.php?${query.toString()}`, { headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' } }).then(r => r.json()),
+                consultarAcompanhamentosCliente(idApi, true)
+            ]);
             if (!respostaLista.sucesso) throw new Error(respostaLista.erro || 'Não foi possível atualizar a lista de chamados.');
             const listaAtualizada = localizarChamadosCliente(respostaLista.dados);
             if (listaAtualizada === null) throw new Error('A resposta atualizada não contém uma lista válida de chamados.');
+            acompanhamentos = respostaAcompanhamentos.dados;
             chamados = listaAtualizada;
             chamadosSuporteAtivos.chamados = listaAtualizada;
+            chamadosSuporteAtivos.acompanhamentos = acompanhamentos;
             document.getElementById('supportTicketsList').innerHTML = chamados.map(renderizarChamadoSuporte).join('');
             atualizarResumoChamadosCliente(chamados);
             filtrarChamadosSuporte();
+            exibirAcompanhamentosCliente(acompanhamentos, respostaAcompanhamentos.origem || 'api', respostaAcompanhamentos.gerado_em || '');
             await Promise.all(chamados.map(async chamado => {
                 const descricao = await obterDescricaoCompletaChamadoCliente(chamado);
                 if (descricao) {
@@ -2451,11 +2731,12 @@ body, html {
                 }
             }));
         } catch (erro) {
-            alert(`Não foi possível preparar o arquivo com todos os chamados: ${erro.message || 'erro desconhecido'}`);
+            alert(`Não foi possível preparar o relatório completo do cliente: ${erro.message || 'erro desconhecido'}`);
             return;
         } finally {
-            botaoExportar.disabled = false;
+            chamadosSuporteAtivos.exportando = false;
             botaoExportar.innerHTML = textoOriginal;
+            atualizarBotaoExportarRelatorio();
         }
 
         const dataExportacao = new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
@@ -2469,17 +2750,38 @@ body, html {
             `Treinamentos Cancelados: ${Number(treinamentosCancelados || 0)}`,
             '',
             '========================================',
-            'HISTÓRICO DE CHAMADOS DE SUPORTE',
+            'FATURAMENTO DO CLIENTE',
             '========================================',
+            `Status do faturamento: ${faturamento.status || 'Não informado'}`,
+            `Emitir NF?: ${faturamento.nf || 'Não informado'}`,
+            `NF já configurada?: ${faturamento.nfConfigurado || 'Não informado'}`,
+            `Tipo de documento fiscal: ${valorTipoDocumentoFiscal(faturamento)}`,
+            `Usará TEF?: ${faturamento.tef || 'Não informado'}`,
+            `TEF já configurado?: ${valorConfiguracaoFaturamento(faturamento.tef, faturamento.tefConfigurado)}`,
+            `Emitir boletos?: ${faturamento.boleto || 'Não informado'}`,
+            `Boleto já configurado?: ${valorConfiguracaoFaturamento(faturamento.boleto, faturamento.boletoConfigurado)}`,
             '',
             '=== RESUMO EXECUTIVO DA IMPLANTAÇÃO ===',
             `Cliente: ${fantasia} (ID ${idApi})`,
             `Status: ${statusImplantacao === 'Encerrado' ? 'Implantação Encerrada' : `Implantação ${statusImplantacao}`}`,
             `Módulos utilizados: ${recursos || 'Não informado'}`,
-            `Total de Chamados Tratados: ${chamados.length}`,
+            `Total de Chamados de Suporte: ${chamados.length}`,
+            `Total de Acompanhamentos: ${acompanhamentos.length}`,
             `Data da exportação: ${dataExportacao}`,
             '',
-            agruparChamadosParaTxt(chamados)
+            '========================================',
+            'HISTÓRICO DE ACOMPANHAMENTOS',
+            '========================================',
+            '',
+            acompanhamentos.length
+                ? acompanhamentos.map(formatarAcompanhamentoParaTxt).join('\r\n\r\n')
+                : 'Nenhum acompanhamento registrado.',
+            '',
+            '========================================',
+            'HISTÓRICO DE CHAMADOS DE SUPORTE',
+            '========================================',
+            '',
+            chamados.length ? agruparChamadosParaTxt(chamados) : 'Nenhum chamado de suporte registrado.'
         ].join('\r\n');
         const arquivo = new Blob(['\uFEFF', conteudo], { type: 'text/plain;charset=utf-8' });
         const url = URL.createObjectURL(arquivo);
@@ -2491,7 +2793,7 @@ body, html {
             .replace(/^_+|_+$/g, '')
             .toLowerCase() || 'cliente';
         link.href = url;
-        link.download = `chamados_${nomeCliente}_${idApi}.txt`;
+        link.download = `historico_implantacao_${nomeCliente}_${idApi}.txt`;
         document.body.appendChild(link);
         link.click();
         link.remove();
@@ -2562,6 +2864,7 @@ body, html {
         }
         chamadosSuporteAtivos.chamados = chamados;
         chamadosSuporteAtivos.origem = origem;
+        chamadosSuporteAtivos.chamadosStatus = 'success';
         document.getElementById('supportTicketsLoading').classList.add('d-none');
         document.getElementById('supportTicketsError').classList.add('d-none');
         document.getElementById('supportTicketsList').innerHTML = chamados.map(renderizarChamadoSuporte).join('');
@@ -2573,6 +2876,7 @@ body, html {
         document.getElementById('supportTicketsUpdated').textContent = `${origem === 'cache' ? 'Cache local' : 'GestãoPro'}${atualizacao}`;
         atualizarResumoChamadosCliente(chamados);
         filtrarChamadosSuporte();
+        atualizarBotaoExportarRelatorio();
     }
 
     async function abrirChamadosSuporte(elemento) {
@@ -2584,14 +2888,29 @@ body, html {
             fantasia: elemento.dataset.fantasia || 'Cliente',
             statusImplantacao: elemento.dataset.statusImplantacao || 'Não informado',
             recursos: elemento.dataset.recursos || '',
+            faturamento: {
+                nf: elemento.dataset.faturamentoNf || '',
+                nfConfigurado: elemento.dataset.faturamentoNfConfigurado || '',
+                tipoNf: elemento.dataset.faturamentoTipoNf || '',
+                tef: elemento.dataset.faturamentoTef || '',
+                tefConfigurado: elemento.dataset.faturamentoTefConfigurado || '',
+                boleto: elemento.dataset.faturamentoBoleto || '',
+                boletoConfigurado: elemento.dataset.faturamentoBoletoConfigurado || '',
+                status: elemento.dataset.faturamentoStatus || ''
+            },
             totalTreinamentos: Number(elemento.dataset.treinamentosTotal || 0),
             treinamentosRealizados: Number(elemento.dataset.treinamentosRealizados || 0),
             treinamentosCancelados: Number(elemento.dataset.treinamentosCancelados || 0),
             chamados: [],
-            origem: 'api'
+            acompanhamentos: [],
+            origem: 'api',
+            chamadosStatus: 'loading',
+            acompanhamentosStatus: 'loading',
+            exportando: false
         };
         document.getElementById('supportTicketsClient').textContent = chamadosSuporteAtivos.fantasia;
         document.getElementById('supportTicketsClientId').textContent = idApi;
+        exibirFaturamentoCliente(chamadosSuporteAtivos.faturamento);
         document.getElementById('supportTicketsUpdated').textContent = 'Consultando GestãoPro...';
         document.getElementById('supportTicketsSummary').hidden = true;
         document.getElementById('supportTicketsStatusBreakdown').hidden = true;
@@ -2602,13 +2921,25 @@ body, html {
         document.getElementById('supportTicketsError').classList.add('d-none');
         document.getElementById('supportTicketsEmpty').classList.add('d-none');
         document.getElementById('supportTicketsNoMatches').classList.add('d-none');
+        document.getElementById('supportFollowupsTotal').textContent = '0';
+        document.getElementById('supportFollowupsUpdated').textContent = 'Consultando GestãoPro...';
+        document.getElementById('supportFollowupsLoading').classList.remove('d-none');
+        document.getElementById('supportFollowupsError').classList.add('d-none');
+        document.getElementById('supportFollowupsEmpty').classList.add('d-none');
+        document.getElementById('supportFollowupsList').innerHTML = '';
 
         bootstrap.Modal.getOrCreateInstance(document.getElementById('modalChamadosSuporte')).show();
-        await carregarChamadosSuporte(idApi);
+        atualizarBotaoExportarRelatorio();
+        await Promise.all([
+            carregarChamadosSuporte(idApi),
+            carregarAcompanhamentosCliente(idApi)
+        ]);
     }
 
     async function carregarChamadosSuporte(idApi, forcar = false) {
         const requisicao = ++requisicaoChamadosSuporte;
+        chamadosSuporteAtivos.chamadosStatus = 'loading';
+        atualizarBotaoExportarRelatorio();
         const loading = document.getElementById('supportTicketsLoading');
         const refreshButton = document.getElementById('supportTicketsRefresh');
         const refreshIcon = document.getElementById('supportTicketsRefreshIcon');
@@ -2630,9 +2961,9 @@ body, html {
             }
             if (requisicao !== requisicaoChamadosSuporte || chamadosSuporteAtivos.idApi !== idApi) return;
             exibirChamadosSuporte(json.dados, json.origem || 'api', json.gerado_em || '');
-            document.getElementById('supportTicketsExport').disabled = chamadosSuporteAtivos.chamados.length === 0;
         } catch (erro) {
             if (requisicao !== requisicaoChamadosSuporte || chamadosSuporteAtivos.idApi !== idApi) return;
+            chamadosSuporteAtivos.chamadosStatus = 'error';
             loading.classList.add('d-none');
             error.textContent = `Falha ao carregar os chamados: ${erro.message || 'erro desconhecido'}`;
             error.classList.remove('d-none');
@@ -2642,13 +2973,17 @@ body, html {
             if (requisicao === requisicaoChamadosSuporte) {
                 refreshButton.disabled = false;
                 refreshIcon.classList.remove('spin-animation');
+                atualizarBotaoExportarRelatorio();
             }
         }
     }
 
     function carregarChamadosSuporteAtual(forcar = false) {
         if (!chamadosSuporteAtivos.idApi) return;
-        carregarChamadosSuporte(chamadosSuporteAtivos.idApi, forcar);
+        Promise.all([
+            carregarChamadosSuporte(chamadosSuporteAtivos.idApi, forcar),
+            carregarAcompanhamentosCliente(chamadosSuporteAtivos.idApi, forcar)
+        ]);
     }
 
     document.getElementById('supportTicketsSearch').addEventListener('input', filtrarChamadosSuporte);
@@ -3305,6 +3640,7 @@ body, html {
         document.getElementById('id_cliente_api').value = idClienteApi;
         document.getElementById('emitir_nf').value = d.nf || '';
         document.getElementById('configurado').value = d.cfg || '';
+        document.getElementById('tipo_nf').value = d.tipoNf || '';
         document.getElementById('emitir_boleto').value = d.emitirBoleto || '';
         document.getElementById('boleto_configurado').value = d.boletoConfigurado || '';
         document.getElementById('usar_tef').value = d.tef || '';
@@ -3329,6 +3665,7 @@ body, html {
         toggleConfigurado(d.nf);
         toggleBoletoConfigurado(d.emitirBoleto);
         toggleTefConfigurado(d.tef);
+        atualizarStatusFaturamentoModal();
 
         const modal = new bootstrap.Modal(document.getElementById('modalCliente'));
         modal.show();
@@ -3353,6 +3690,27 @@ body, html {
     document.getElementById('anexo').addEventListener('input', sincronizarIdClienteApi);
     document.getElementById('anexo').addEventListener('change', sincronizarIdClienteApi);
 
+    function atualizarStatusFaturamentoModal() {
+        const nf = document.getElementById('emitir_nf').value;
+        const boleto = document.getElementById('emitir_boleto').value;
+        const tef = document.getElementById('usar_tef').value;
+        const configurado = document.getElementById('configurado').value;
+        const tipoNf = document.getElementById('tipo_nf').value;
+        const boletoConfigurado = document.getElementById('boleto_configurado').value;
+        const tefConfigurado = document.getElementById('tef_configurado').value;
+        const temConfiguracao = nf === 'Sim' || boleto === 'Sim' || tef === 'Sim';
+        const informacoesCompletas = ['Sim', 'Não'].includes(nf) && ['Sim', 'Não'].includes(boleto) && ['Sim', 'Não'].includes(tef);
+        const ok = temConfiguracao && informacoesCompletas
+            && (nf !== 'Sim' || configurado === 'Sim')
+            && (nf !== 'Sim' || tipoNf !== '')
+            && (boleto !== 'Sim' || boletoConfigurado === 'Sim')
+            && (tef !== 'Sim' || tefConfigurado === 'Sim');
+        const semEmissao = !temConfiguracao && informacoesCompletas;
+        const badge = document.getElementById('billingStatusModal');
+        badge.className = 'billing-status ms-2 ' + (ok ? 'billing-status-ok' : (semEmissao ? 'billing-status-neutro' : 'billing-status-pendente'));
+        badge.innerHTML = '<i class="bi ' + (ok ? 'bi-check-circle-fill' : (semEmissao ? 'bi-dash-circle' : 'bi-exclamation-circle-fill')) + '"></i>' + (ok ? 'Tudo configurado' : (semEmissao ? 'Não emite' : 'Pendente'));
+    }
+
     function toggleConfigurado(valor) {
         const div = document.getElementById('div_configurado');
         const select = document.getElementById('configurado');
@@ -3361,6 +3719,12 @@ body, html {
             select.disabled = valor !== 'Sim';
             if (valor !== 'Sim') select.value = '';
         }
+        const tipoNf = document.getElementById('tipo_nf');
+        if (tipoNf) {
+            tipoNf.required = valor === 'Sim';
+            if (valor !== 'Sim') tipoNf.value = '';
+        }
+        atualizarStatusFaturamentoModal();
     }
 
     function toggleBoletoConfigurado(valor) {
@@ -3371,6 +3735,7 @@ body, html {
             select.disabled = valor !== 'Sim';
             if (valor !== 'Sim') select.value = '';
         }
+        atualizarStatusFaturamentoModal();
     }
 
     function toggleTefConfigurado(valor) {
@@ -3381,7 +3746,12 @@ body, html {
             select.disabled = valor !== 'Sim';
             if (valor !== 'Sim') select.value = '';
         }
+        atualizarStatusFaturamentoModal();
     }
+
+    ['configurado', 'tipo_nf', 'boleto_configurado', 'tef_configurado'].forEach(id => {
+        document.getElementById(id).addEventListener('change', atualizarStatusFaturamentoModal);
+    });
 
     function abrirAnexo() {
         const link = document.getElementById('anexo').value.trim();

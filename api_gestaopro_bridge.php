@@ -8,7 +8,7 @@ if (session_status() === PHP_SESSION_ACTIVE) {
 }
 /**
  * bridge: API GestãoPro → JSON
- * Suporta múltiplos endpoints: implantacoes | chamados | chamados_cliente
+ * Suporta múltiplos endpoints: implantacoes | chamados | chamados_cliente | acompanhamentos_cliente
  * Uso: api_gestaopro_bridge.php?endpoint=implantacoes
  *      api_gestaopro_bridge.php?endpoint=chamados
  *      Adicionar &forcar=1 para atualizar os dados pela API.
@@ -25,7 +25,7 @@ define('GP_LOGIN',     appRequiredConfig('gestaopro', 'login'));
 define('GP_SENHA',     appRequiredConfig('gestaopro', 'password'));
 define('GP_CACHE_TTL', 300); // 5 minutos
 
-$ENDPOINTS_VALIDOS = ['implantacoes', 'chamados', 'chamados_cliente', 'uso', 'mesa', 'cliente_detalhes'];
+$ENDPOINTS_VALIDOS = ['implantacoes', 'chamados', 'chamados_cliente', 'acompanhamentos_cliente', 'uso', 'mesa', 'cliente_detalhes'];
 $endpoint = $_GET['endpoint'] ?? 'implantacoes';
 $base_endpoint = explode('/', explode('?', $endpoint)[0])[0];
 
@@ -518,6 +518,78 @@ function buscarEndpointsEmLote(array $paths, string $cookieStr): array {
 
 // ── Fluxo principal ───────────────────────────────────────────────────────────
 try {
+    if ($base_endpoint === 'acompanhamentos_cliente') {
+        $idClienteApi = trim((string) ($_GET['id_cliente_api'] ?? ''));
+        if ($idClienteApi === '' || !ctype_digit($idClienteApi) || (int) $idClienteApi < 1) {
+            http_response_code(400);
+            echo json_encode(['sucesso' => false, 'erro' => 'ID Cliente API inválido.'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        $acompanhamentosCacheFile = __DIR__ . '/logs/gp_cache_acompanhamentos_cliente_' . $idClienteApi . '.json';
+        $forcar = !empty($_GET['forcar']);
+        $somenteCache = !empty($_GET['somente_cache']);
+        $cached = lerCache($acompanhamentosCacheFile, $somenteCache);
+
+        if (!$forcar && $cached !== null) {
+            echo json_encode([
+                'sucesso' => true,
+                'origem' => 'cache',
+                'gerado_em' => date('d/m/Y H:i:s', filemtime($acompanhamentosCacheFile)),
+                'id_cliente_api' => $idClienteApi,
+                'dados' => $cached,
+            ], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        if ($somenteCache) {
+            http_response_code(404);
+            echo json_encode(['sucesso' => false, 'erro' => 'Nenhum acompanhamento deste cliente está disponível em cache.'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        $cookieAcompanhamentos = fazerLogin();
+        if (!$cookieAcompanhamentos) {
+            http_response_code(401);
+            echo json_encode(['sucesso' => false, 'erro' => 'Falha na autenticação com a API GestãoPro.'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        $acompanhamentos = buscarEndpoint('/api/clientes/' . rawurlencode($idClienteApi) . '/acompanhamentos', $cookieAcompanhamentos);
+        $listaAcompanhamentos = is_array($acompanhamentos)
+            && ($acompanhamentos === [] || array_keys($acompanhamentos) === range(0, count($acompanhamentos) - 1));
+        if (!$listaAcompanhamentos) {
+            $detalhe = $ultimoErroBuscaEndpoint ?? 'a API retornou um formato inválido';
+            $cacheContingencia = lerCache($acompanhamentosCacheFile, true);
+            if ($cacheContingencia !== null) {
+                echo json_encode([
+                    'sucesso' => true,
+                    'origem' => 'cache',
+                    'contingencia' => true,
+                    'aviso' => "A API externa respondeu com erro ({$detalhe}). Exibindo a última leitura disponível em cache.",
+                    'gerado_em' => date('d/m/Y H:i:s', filemtime($acompanhamentosCacheFile)),
+                    'id_cliente_api' => $idClienteApi,
+                    'dados' => $cacheContingencia,
+                ], JSON_UNESCAPED_UNICODE);
+                exit;
+            }
+
+            http_response_code(502);
+            echo json_encode(['sucesso' => false, 'erro' => "Não foi possível obter os acompanhamentos do cliente: {$detalhe}."], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        salvarCache($acompanhamentosCacheFile, $acompanhamentos);
+        echo json_encode([
+            'sucesso' => true,
+            'origem' => 'api',
+            'gerado_em' => date('d/m/Y H:i:s'),
+            'id_cliente_api' => $idClienteApi,
+            'dados' => $acompanhamentos,
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
     if ($base_endpoint === 'chamados_cliente') {
         $idClienteApi = trim((string) ($_GET['id_cliente_api'] ?? ''));
         if ($idClienteApi === '' || !ctype_digit($idClienteApi) || (int) $idClienteApi < 1) {
