@@ -475,6 +475,7 @@ const CHAMADOS_STATUS_FECHADOS = ['Resolvido','Encerrado','Cancelado'];
                 vendedor: r.VENDEDOR || r.VENDEDOR2 || r.RESPONSAVEL || '',
                 servidor: servidorCliente,
                 num_licencas: licencasApi,
+                plano: r.PLANO || '',
                 serial: r.SERIAL || '',
                 cnpj: r.CNPJ || r.CNPJ_CPF || r.DOCUMENTO || ''
             };
@@ -483,7 +484,7 @@ const CHAMADOS_STATUS_FECHADOS = ['Resolvido','Encerrado','Cancelado'];
             const btnUso = /^\d+$/.test(idClienteApiUso) ? `<button type="button" class="btn btn-sm btn-outline-primary fw-bold btn-uso-cliente-gp" data-id-cliente-api="${escapeHtmlAttribute(idClienteApiUso)}" data-cliente="${escapeHtmlAttribute(nomeCliente)}" title="Ver detalhes de uso do cliente"><i class="bi bi-activity me-1"></i>Uso</button>` : '';
 
 
-            const btnCadastrar = !isVinculado ? `<button class="btn btn-sm btn-success fw-bold btn-cadastrar-gp" data-nome="${escapeHtmlAttribute(nomeCliente)}" data-vendedor="${escapeHtmlAttribute(vendedorCliente)}" data-servidor="${escapeHtmlAttribute(servidorCliente)}" data-id-cliente-api="${escapeHtmlAttribute(String(r.ID_CLIENTE || ''))}" data-data-inicio="${escapeHtmlAttribute(dataInicioPadrao)}" data-licencas="${escapeHtmlAttribute(String(licencasCliente))}" data-serial="${escapeHtmlAttribute(String(r.SERIAL || ''))}" data-cnpj="${escapeHtmlAttribute(String(r.CNPJ || r.CNPJ_CPF || r.DOCUMENTO || ''))}" data-uf="${escapeHtmlAttribute(String(r.UF || r.uf || ''))}" title="Cadastrar cliente local">
+            const btnCadastrar = !isVinculado ? `<button class="btn btn-sm btn-success fw-bold btn-cadastrar-gp" data-nome="${escapeHtmlAttribute(nomeCliente)}" data-vendedor="${escapeHtmlAttribute(vendedorCliente)}" data-servidor="${escapeHtmlAttribute(servidorCliente)}" data-id-cliente-api="${escapeHtmlAttribute(String(r.ID_CLIENTE || ''))}" data-data-inicio="${escapeHtmlAttribute(dataInicioPadrao)}" data-licencas="${escapeHtmlAttribute(String(licencasCliente))}" data-plano="${escapeHtmlAttribute(String(r.PLANO || ''))}" data-recursos="${escapeHtmlAttribute(String(r.RECURSOS || ''))}" data-serial="${escapeHtmlAttribute(String(r.SERIAL || ''))}" data-cnpj="${escapeHtmlAttribute(String(r.CNPJ || r.CNPJ_CPF || r.DOCUMENTO || ''))}" data-uf="${escapeHtmlAttribute(String(r.UF || r.uf || ''))}" title="Cadastrar cliente local">
                     <i class="bi bi-plus-circle me-1"></i>Cadastrar
                 </button>` : '';
                 
@@ -712,6 +713,8 @@ const CHAMADOS_STATUS_FECHADOS = ['Resolvido','Encerrado','Cancelado'];
                         VENDEDOR: c.VENDEDOR || registroImplantacao.VENDEDOR || '',
                         VENDEDOR2: c.VENDEDOR2 || registroImplantacao.VENDEDOR2 || '',
                         SERVIDOR: c.SERVIDOR || '',
+                        PLANO: c.PLANO || registroImplantacao.PLANO || '',
+                        RECURSOS: c.RECURSOS || registroImplantacao.RECURSOS || '',
                         NUVEM: c.NUVEM || ((c.SERVIDOR && c.SERVIDOR.toUpperCase() !== 'LOCAL') ? 'T' : 'F'),
                         NUM_LICENCAS: licencasApi,
                         STATUS_IMPLANTACAO: st || 'OUTROS',
@@ -972,6 +975,8 @@ const CHAMADOS_STATUS_FECHADOS = ['Resolvido','Encerrado','Cancelado'];
                 cadastrarBtn.dataset.idClienteApi,
                 cadastrarBtn.dataset.dataInicio,
                 cadastrarBtn.dataset.licencas,
+                cadastrarBtn.dataset.plano,
+                cadastrarBtn.dataset.recursos,
                 cadastrarBtn.dataset.serial,
                 cadastrarBtn.dataset.cnpj,
                 cadastrarBtn.dataset.uf
@@ -1040,6 +1045,30 @@ const CHAMADOS_STATUS_FECHADOS = ['Resolvido','Encerrado','Cancelado'];
                         <div class="input-group">
                             <span class="input-group-text bg-white border-end-0"><i class="bi bi-key text-success"></i></span>
                             <input type="number" name="num_licencas" id="cadastroNumLicencas" class="form-control border-start-0 ps-0" placeholder="0">
+                        </div>
+                    </div>
+                </div>
+                <div class="mb-3 mt-3">
+                    <label class="form-label small fw-bold text-muted">Plano</label>
+                    <div class="input-group">
+                        <span class="input-group-text bg-white border-end-0"><i class="bi bi-box-seam text-success"></i></span>
+                        <input type="text" name="plano" id="cadastroPlano" class="form-control border-start-0 ps-0" placeholder="Plano do cliente">
+                    </div>
+                </div>
+                <div class="mb-3 mt-3">
+                    <div class="dashboard-section p-3 border rounded-3">
+                        <label class="form-label small fw-bold text-muted mb-2">Recursos Utilizados</label>
+                        <div class="bg-white">
+                            <?php
+                            $lista_recursos_cadastro_gp = ['GESTAO27', 'GESTAOGPT', 'ASSISTÊNCIAPRO', 'PRODUÇÃO/OS', 'PDV'];
+                            foreach ($lista_recursos_cadastro_gp as $recurso):
+                                $recursoId = 'cadastro_recurso_' . md5($recurso);
+                            ?>
+                                <div class="form-check mb-1">
+                                    <input class="form-check-input cadastro-recurso-checkbox" type="checkbox" name="recursos[]" value="<?= htmlspecialchars($recurso, ENT_QUOTES, 'UTF-8') ?>" id="<?= $recursoId ?>">
+                                    <label class="form-check-label small" for="<?= $recursoId ?>"><?= htmlspecialchars($recurso, ENT_QUOTES, 'UTF-8') ?></label>
+                                </div>
+                            <?php endforeach; ?>
                         </div>
                     </div>
                 </div>
@@ -1165,7 +1194,32 @@ const CHAMADOS_STATUS_FECHADOS = ['Resolvido','Encerrado','Cancelado'];
 <script>
 
 let solicitacaoDetalhesCadastro = 0;
-async function abrirModalCadastroCliente(nome, vendedor, servidor, idClienteApi, dataInicio, numLicencas, serial, cnpj, uf) {
+
+function normalizarPlanoCadastroGP(valorPlano) {
+    const texto = String(valorPlano || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+    if (/(GEST(?:AO|ÃO)\s*GPT|GEST\s*GPT|GPT)/.test(texto)) {
+        return 'GestãoGP';
+    }
+    return String(valorPlano || '').trim();
+}
+
+function preencherRecursosCadastroGP(valorRecursos) {
+    const texto = String(valorRecursos || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+    const correspondencias = {
+        'GESTAO27': ['GESTAO27', 'GESTAO 27'],
+        'GESTAOGPT': ['GPT'],
+        'ASSISTÊNCIAPRO': ['ASSISTENCIA', 'ASSISTÊNCIAPRO'],
+        'PRODUÇÃO/OS': ['PRODUCAO', 'PRODUÇÃO', ' OS'],
+        'PDV': ['PDV']
+    };
+
+    document.querySelectorAll('.cadastro-recurso-checkbox').forEach(cb => {
+        const recurso = cb.value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+        cb.checked = (correspondencias[cb.value] || [recurso]).some(valor => texto.includes(valor));
+    });
+}
+
+async function abrirModalCadastroCliente(nome, vendedor, servidor, idClienteApi, dataInicio, numLicencas, plano, recursos, serial, cnpj, uf) {
     const idSolicitacao = ++solicitacaoDetalhesCadastro;
     const idApi = idClienteApi ? String(idClienteApi).trim() : '';
     const linkCadastro = idApi ? `https://interno.gestaopro.srv.br/clientes/${idApi}` : '';
@@ -1175,6 +1229,8 @@ async function abrirModalCadastroCliente(nome, vendedor, servidor, idClienteApi,
     document.getElementById('cadastroServidor').value = servidor || '';
     document.getElementById('cadastroDataInicio').value = dataInicio || new Date().toISOString().slice(0, 10);
     document.getElementById('cadastroNumLicencas').value = numLicencas ? Number(numLicencas) : 0;
+    document.getElementById('cadastroPlano').value = normalizarPlanoCadastroGP(plano);
+    preencherRecursosCadastroGP(recursos);
     document.getElementById('cadastroIdClienteApi').value = idApi;
     document.getElementById('cadastroLinkCadastro').value = linkCadastro;
     document.getElementById('cadastroSerial').value = serial || '';
@@ -1213,6 +1269,8 @@ async function abrirModalCadastroCliente(nome, vendedor, servidor, idClienteApi,
         document.getElementById('cadastroDataInicio').value = String(detalhes.DATA_INICIO || detalhes.DATACAD || dataInicio || new Date().toISOString()).slice(0, 10);
         const totalLicencas = Number(detalhes.NUMLIC || 0) + Number(detalhes.NUMLIC_GPT || 0);
         document.getElementById('cadastroNumLicencas').value = Number.isFinite(totalLicencas) ? totalLicencas : (numLicencas || 0);
+        document.getElementById('cadastroPlano').value = normalizarPlanoCadastroGP(detalhes.PLANO || plano);
+        preencherRecursosCadastroGP(detalhes.RECURSOS || recursos || detalhes.PLANO || plano || '');
         document.getElementById('cadastroSerial').value = detalhes.SERIAL || serial || '';
         document.getElementById('cadastroCnpj').value = detalhes.CNPJ || cnpj || '';
         document.getElementById('cadastroUf').value = detalhes.UF || detalhes.uf || uf || '';

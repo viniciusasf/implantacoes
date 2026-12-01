@@ -159,6 +159,10 @@
     color: var(--text-muted) !important;
 }
 
+[data-theme="dark"] .table tbody tr.treinamento-score-alto > td {
+    background-color: rgba(16, 185, 129, 0.16) !important;
+}
+
 /* Badges e backgrounds 'subtle' do Bootstrap Múltiplos */
 [data-theme="dark"] .bg-success-subtle {
     background-color: rgba(16, 185, 129, 0.15) !important;

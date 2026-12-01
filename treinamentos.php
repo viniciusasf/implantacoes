@@ -2255,8 +2255,11 @@ include 'header.php';
                                 }
                                 $autonomia_media_cliente = $autonomia_clientes[(int) $t['id_cliente']] ?? 0;
                                 $classe_autonomia_completa = $autonomia_media_cliente >= 100 ? ' treinamento-autonomia-completa' : '';
+                                $scoreGeral = calcularScoreGeralCliente($pdo, $t['id_cliente']);
+                                $scoreNum = (int) $scoreGeral;
+                                $classe_score_alto = $scoreGeral !== 'N/A' && $scoreNum >= 80 ? ' treinamento-score-alto' : '';
                                 ?>
-                                <tr class="<?= $bg_class . $classe_autonomia_completa ?>">
+                                <tr class="<?= $bg_class . $classe_autonomia_completa . $classe_score_alto ?>">
                                     <td class="ps-4">
                                         <div class="text-dark fw-bold" style="font-size: 0.85rem; line-height: 1.1;">
                                             <?= $data_t ? date('d/m/Y', $data_t) : '---' ?>
@@ -2316,14 +2319,12 @@ include 'header.php';
 
                                     <td class="text-center align-middle">
                                         <?php
-                                            $scoreGeral = calcularScoreGeralCliente($pdo, $t['id_cliente']);
-                                            $scoreNum = (int)$scoreGeral;
                                             $scoreColor = 'text-success';
                                             if ($scoreGeral === 'N/A') $scoreColor = 'text-muted';
                                             elseif ($scoreNum < 45) $scoreColor = 'text-danger';
                                             elseif ($scoreNum < 80) $scoreColor = 'text-warning';
                                         ?>
-                                        <div class="fw-bold <?= $scoreColor ?>"><?= htmlspecialchars($scoreGeral) ?></div>
+                                        <div class="fw-bold score-geral <?= $scoreColor ?>"><?= htmlspecialchars($scoreGeral) ?></div>
                                     </td>
 
                                     <td class="text-center col-mini">

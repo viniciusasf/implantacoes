@@ -70,13 +70,39 @@ require_once __DIR__ . '/header.php';
     <div class="card border-0">
         <div class="card-body p-0">
             <div id="uso-status" class="px-4 py-3 small" style="color:var(--text-muted)">Carregando dados de uso…</div>
-            <div class="table-responsive">
-                <table class="table table-hover align-middle mb-0">
-                    <thead><tr style="background:var(--bg-body);font-size:.72rem;text-transform:uppercase;color:var(--text-muted)">
-                        <th class="px-4 py-3">Cliente</th><th>Último Acesso</th><th>ID API</th><th>SERIAL cadastrado</th><th>Conferência SERIAL</th><th>Detalhes</th>
-                    </tr></thead>
-                    <tbody id="uso-clientes"></tbody>
-                </table>
+            <ul class="nav nav-tabs px-4 pt-2" id="usoAbas" role="tablist">
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link active fw-bold" id="aba-acesso-tab" data-bs-toggle="tab" data-bs-target="#aba-acesso" type="button" role="tab" aria-controls="aba-acesso" aria-selected="true">
+                        <i class="bi bi-clock-history me-1"></i>Último Acesso
+                    </button>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link fw-bold" id="aba-contato-tab" data-bs-toggle="tab" data-bs-target="#aba-contato" type="button" role="tab" aria-controls="aba-contato" aria-selected="false">
+                        <i class="bi bi-chat-square-text me-1"></i>Último Contato
+                    </button>
+                </li>
+            </ul>
+            <div class="tab-content">
+                <div class="tab-pane fade show active" id="aba-acesso" role="tabpanel" aria-labelledby="aba-acesso-tab">
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead><tr style="background:var(--bg-body);font-size:.72rem;text-transform:uppercase;color:var(--text-muted)">
+                                <th class="px-4 py-3">Cliente</th><th>Último Acesso</th><th>Último Contato</th><th>ID API</th><th>SERIAL cadastrado</th><th>Conferência SERIAL</th><th>Detalhes</th>
+                            </tr></thead>
+                            <tbody id="uso-clientes-acesso"></tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="tab-pane fade" id="aba-contato" role="tabpanel" aria-labelledby="aba-contato-tab">
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead><tr style="background:var(--bg-body);font-size:.72rem;text-transform:uppercase;color:var(--text-muted)">
+                                <th class="px-4 py-3">Cliente</th><th>Último Contato</th><th>Último Acesso</th><th>ID API</th><th>SERIAL cadastrado</th><th>Conferência SERIAL</th><th>Detalhes</th>
+                            </tr></thead>
+                            <tbody id="uso-clientes-contato"></tbody>
+                        </table>
+                    </div>
+                </div>
             </div>
         </div>
     </div>
@@ -96,6 +122,18 @@ require_once __DIR__ . '/header.php';
 [data-theme="dark"] .table.table-hover tbody .uso-acesso-verde:hover > td { background-color:#205238 !important; }
 [data-theme="dark"] .table.table-hover tbody .uso-acesso-laranja:hover > td { background-color:#614223 !important; }
 [data-theme="dark"] .table.table-hover tbody .uso-acesso-vermelho:hover > td { background-color:#603036 !important; }
+.uso-contato-verde > * { background-color:#dcfce7 !important; color:#166534; }
+.uso-contato-laranja > * { background-color:#ffedd5 !important; color:#9a3412; }
+.uso-contato-vermelho > * { background-color:#fee2e2 !important; color:#991b1b; }
+.table-hover > tbody > .uso-contato-verde:hover > * { background-color:#bbf7d0 !important; }
+.table-hover > tbody > .uso-contato-laranja:hover > * { background-color:#fed7aa !important; }
+.table-hover > tbody > .uso-contato-vermelho:hover > * { background-color:#fecaca !important; }
+[data-theme="dark"] .table tbody .uso-contato-verde > td { background-color:#173d2b !important; color:#86efac !important; }
+[data-theme="dark"] .table tbody .uso-contato-laranja > td { background-color:#4a321a !important; color:#fdba74 !important; }
+[data-theme="dark"] .table tbody .uso-contato-vermelho > td { background-color:#4a2428 !important; color:#fca5a5 !important; }
+[data-theme="dark"] .table.table-hover tbody .uso-contato-verde:hover > td { background-color:#205238 !important; }
+[data-theme="dark"] .table.table-hover tbody .uso-contato-laranja:hover > td { background-color:#614223 !important; }
+[data-theme="dark"] .table.table-hover tbody .uso-contato-vermelho:hover > td { background-color:#603036 !important; }
 .uso-dashboard { padding:20px; border:1px solid var(--border-color); border-radius:18px; background:var(--bg-card); }
 .uso-dashboard-heading { display:flex; justify-content:space-between; align-items:center; margin-bottom:15px; }
 .uso-dashboard-kicker { color:var(--primary); font-size:.65rem; font-weight:800; letter-spacing:.14em; }
@@ -197,13 +235,15 @@ require_once __DIR__ . '/header.php';
 
 <script>
 (() => {
-    const tbody = document.getElementById('uso-clientes');
+    const tbodyAcesso = document.getElementById('uso-clientes-acesso');
+    const tbodyContato = document.getElementById('uso-clientes-contato');
     const status = document.getElementById('uso-status');
     const btn = document.getElementById('btn-atualizar-uso');
     const icoBtn = document.getElementById('ico-atualizar-uso');
     const badgeOrigem = document.getElementById('badge-origem-uso');
     const badgeHora = document.getElementById('badge-hora-uso');
     let clientesUsoAtual = [];
+    let contatosPorClienteAtual = new Map();
     const acessosAtualizados = new Map();
     const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const findSerial = value => {
@@ -237,6 +277,26 @@ require_once __DIR__ . '/header.php';
     const formatLastAccess = date => date
         ? new Intl.DateTimeFormat('pt-BR', {dateStyle:'short', timeStyle:'short'}).format(date)
         : 'Sem acesso no período';
+    const lastContact = clienteMesa => {
+        const contatos = Array.isArray(clienteMesa?.CONTATOS) ? clienteMesa.CONTATOS : [];
+        return contatos.reduce((latest, contato) => {
+            if (!contato || typeof contato !== 'object') return latest;
+            const value = contato.data || contato.DATA || contato.data_contato || contato.DATA_CONTATO;
+            const date = value ? new Date(value) : null;
+            if (!date || Number.isNaN(date.getTime())) return latest;
+            return !latest || date > latest.date ? {date, contato} : latest;
+        }, null);
+    };
+    const formatLastContact = ultimoContato => {
+        if (!ultimoContato) return '<span class="text-muted">Sem contato registrado</span>';
+        const contato = ultimoContato.contato;
+        const canal = contato.canal || contato.CANAL || '';
+        const quem = contato.quem || contato.QUEM || '';
+        const detalhe = contato.detalhe || contato.DETALHE || '';
+        const resumo = [canal, quem, detalhe].filter(Boolean).join(' - ');
+        const dataFormatada = new Intl.DateTimeFormat('pt-BR', {dateStyle:'short', timeStyle:'short'}).format(ultimoContato.date);
+        return `${esc(dataFormatada)}${resumo ? `<div class="small text-muted">${esc(resumo)}</div>` : ''}`;
+    };
     const accessCategory = date => {
         if (!date) return 'inativo';
         const today = new Date();
@@ -252,6 +312,23 @@ require_once __DIR__ . '/header.php';
         atencao: 'uso-acesso-laranja',
         inativo: 'uso-acesso-vermelho'
     })[accessCategory(date)];
+    const contactCategory = date => {
+        if (!date) return 'vermelho';
+        const now = new Date();
+        const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        const contact = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+        const todayOrdinal = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+        const contactOrdinal = Date.UTC(contact.getFullYear(), contact.getMonth(), contact.getDate());
+        const daysSinceContact = Math.floor((todayOrdinal - contactOrdinal) / 86400000);
+        if (daysSinceContact >= 0 && daysSinceContact <= 1) return 'verde';
+        if (daysSinceContact >= 2 && daysSinceContact <= 5) return 'laranja';
+        return 'vermelho';
+    };
+    const contactRowLevel = date => ({
+        verde: 'uso-contato-verde',
+        laranja: 'uso-contato-laranja',
+        vermelho: 'uso-contato-vermelho'
+    })[contactCategory(date)];
     const updateAccessRowLevel = (row, date) => {
         if (!row) return;
         row.classList.remove('uso-acesso-verde', 'uso-acesso-laranja', 'uso-acesso-vermelho');
@@ -293,21 +370,32 @@ require_once __DIR__ . '/header.php';
             const url = `api_gestaopro_bridge.php?${parametros.toString()}`;
             const response = await fetch(url, {headers:{'Accept':'application/json','X-Requested-With':'XMLHttpRequest'}});
             const json = await response.json();
+
+            let contatosPorCliente = new Map();
+            try {
+                const responseMesa = await fetch('api_gestaopro_bridge.php?endpoint=mesa&usuario=53&secoes=clientes&somente_cache=1', {headers:{'Accept':'application/json','X-Requested-With':'XMLHttpRequest'}});
+                const jsonMesa = await responseMesa.json();
+                if (responseMesa.ok && jsonMesa.sucesso) {
+                    const clientesMesa = Array.isArray(jsonMesa.dados?.clientes) ? jsonMesa.dados.clientes : [];
+                    contatosPorCliente = new Map(clientesMesa.map(clienteMesa => [String(clienteMesa.ID || clienteMesa.ID_CLIENTE || ''), clienteMesa]).filter(([id]) => id));
+                }
+            } catch (error) {
+                // Mantém a tabela funcional se o cache da mesa não estiver disponível.
+            }
+
             if (!response.ok || !json.sucesso) {
                 const erro = new Error(json.erro || 'Não foi possível consultar a API.');
                 erro.status = response.status;
                 throw erro;
             }
-            const clientes = [...(json.dados?.clientes || [])].sort((a, b) => {
-                const acessoA = lastAccess(a.dados)?.getTime() ?? Number.NEGATIVE_INFINITY;
-                const acessoB = lastAccess(b.dados)?.getTime() ?? Number.NEGATIVE_INFINITY;
-                return acessoA - acessoB || String(a.fantasia || '').localeCompare(String(b.fantasia || ''), 'pt-BR');
-            });
+            const clientes = [...(json.dados?.clientes || [])];
             clientesUsoAtual = clientes;
-            acessosAtualizados.clear();
-            atualizarDashboardUso();
-            tbody.innerHTML = clientes.map(cliente => {
+            contatosPorClienteAtual = contatosPorCliente;
+
+            const montarLinhaCliente = (cliente, colunaContatoPrimeiro = false) => {
                 const ultimoAcesso = lastAccess(cliente.dados);
+                const clienteMesa = contatosPorCliente.get(String(cliente.id_cliente_api));
+                const ultimoContato = lastContact(clienteMesa);
                 const apiSerial = findSerial(cliente.dados);
                 const cadastrado = String(cliente.serial_cadastro || '').trim();
                 const serialApiNormalizado = normalizeSerial(apiSerial);
@@ -321,10 +409,35 @@ require_once __DIR__ . '/header.php';
                             ? 'Confere pela fantasia'
                             : 'Divergente'));
                 const botaoUso = cliente.id_cliente_api
-                    ? `<button type="button" class="btn btn-sm btn-outline-primary btn-detalhes-uso" data-id-api="${esc(cliente.id_cliente_api)}" data-cliente="${esc(cliente.fantasia)}"><i class="bi bi-activity me-1"></i>Uso</button>`
+                    ? `<div class="d-flex flex-wrap gap-1">
+                        <a class="btn btn-sm btn-outline-success" href="https://interno.gestaopro.srv.br/?cliente=${encodeURIComponent(cliente.id_cliente_api)}&aba=implantacao" target="_blank" rel="noopener noreferrer" title="Abrir acompanhamento no GestãoPro"><i class="bi bi-chat-square-text me-1"></i>Acompanhamento</a>
+                        <button type="button" class="btn btn-sm btn-outline-primary btn-detalhes-uso" data-id-api="${esc(cliente.id_cliente_api)}" data-cliente="${esc(cliente.fantasia)}"><i class="bi bi-activity me-1"></i>Uso</button>
+                    </div>`
                     : '<span class="text-muted">-</span>';
-                return `<tr class="${accessRowLevel(ultimoAcesso)}"><td class="px-4 fw-semibold">${esc(cliente.fantasia)}</td><td>${esc(formatLastAccess(ultimoAcesso))}</td><td>${esc(cliente.id_cliente_api)}</td><td><code>${esc(cadastrado || '-')}</code></td><td>${esc(confere)}${apiSerial ? `<div class="small text-muted"><code>${esc(apiSerial)}</code></div>` : ''}</td><td>${botaoUso}</td></tr>`;
-            }).join('') || '<tr><td colspan="6" class="text-center py-4 text-muted">Nenhum cliente tem ID Cliente API cadastrado.</td></tr>';
+                const dadosBasicos = `<td class="px-4 fw-semibold">${esc(cliente.fantasia)}</td>${colunaContatoPrimeiro
+                    ? `<td>${formatLastContact(ultimoContato)}</td><td>${esc(formatLastAccess(ultimoAcesso))}</td>`
+                    : `<td>${esc(formatLastAccess(ultimoAcesso))}</td><td>${formatLastContact(ultimoContato)}</td>`}`;
+                const rowClass = colunaContatoPrimeiro
+                    ? contactRowLevel(ultimoContato?.date)
+                    : accessRowLevel(ultimoAcesso);
+                return `<tr class="${rowClass}">${dadosBasicos}<td>${esc(cliente.id_cliente_api)}</td><td><code>${esc(cadastrado || '-')}</code></td><td>${esc(confere)}${apiSerial ? `<div class="small text-muted"><code>${esc(apiSerial)}</code></div>` : ''}</td><td>${botaoUso}</td></tr>`;
+            };
+
+            const clientesPorAcesso = [...clientes].sort((a, b) => {
+                const acessoA = lastAccess(a.dados)?.getTime() ?? Number.NEGATIVE_INFINITY;
+                const acessoB = lastAccess(b.dados)?.getTime() ?? Number.NEGATIVE_INFINITY;
+                return acessoA - acessoB || String(a.fantasia || '').localeCompare(String(b.fantasia || ''), 'pt-BR');
+            });
+            const clientesPorContato = [...clientes].sort((a, b) => {
+                const contatoA = lastContact(contatosPorCliente.get(String(a.id_cliente_api)))?.date?.getTime() ?? Number.NEGATIVE_INFINITY;
+                const contatoB = lastContact(contatosPorCliente.get(String(b.id_cliente_api)))?.date?.getTime() ?? Number.NEGATIVE_INFINITY;
+                return contatoA - contatoB || String(a.fantasia || '').localeCompare(String(b.fantasia || ''), 'pt-BR');
+            });
+
+            acessosAtualizados.clear();
+            atualizarDashboardUso();
+            tbodyAcesso.innerHTML = clientesPorAcesso.map(cliente => montarLinhaCliente(cliente, false)).join('') || '<tr><td colspan="7" class="text-center py-4 text-muted">Nenhum cliente tem ID Cliente API cadastrado.</td></tr>';
+            tbodyContato.innerHTML = clientesPorContato.map(cliente => montarLinhaCliente(cliente, true)).join('') || '<tr><td colspan="7" class="text-center py-4 text-muted">Nenhum cliente tem ID Cliente API cadastrado.</td></tr>';
             
             const geradoEmTexto = json.gerado_em || 'agora';
             status.textContent = `Período: 30 dias · Atualizado em ${geradoEmTexto} · Origem: ${json.origem === 'cache' ? 'cache salvo' : 'API'}`;
@@ -341,10 +454,12 @@ require_once __DIR__ . '/header.php';
         } catch (error) {
             if (somenteCache && error.status === 404) {
                 status.textContent = 'Ainda não há uma consulta salva. Clique em Atualizar para buscar os dados.';
-                tbody.innerHTML = '<tr><td colspan="6" class="text-center py-4 text-muted">Nenhum resultado em cache.</td></tr>';
+                tbodyAcesso.innerHTML = '<tr><td colspan="7" class="text-center py-4 text-muted">Nenhum resultado em cache.</td></tr>';
+                tbodyContato.innerHTML = '<tr><td colspan="7" class="text-center py-4 text-muted">Nenhum resultado em cache.</td></tr>';
             } else {
                 status.textContent = error.message;
-                tbody.innerHTML = '<tr><td colspan="6" class="text-center py-4 text-danger">Falha ao carregar os dados de uso.</td></tr>';
+                tbodyAcesso.innerHTML = '<tr><td colspan="7" class="text-center py-4 text-danger">Falha ao carregar os dados de uso.</td></tr>';
+                tbodyContato.innerHTML = '<tr><td colspan="7" class="text-center py-4 text-danger">Falha ao carregar os dados de uso.</td></tr>';
             }
             clientesUsoAtual = [];
             acessosAtualizados.clear();
@@ -355,7 +470,7 @@ require_once __DIR__ . '/header.php';
         }
     }
     btn.addEventListener('click', () => carregar(true, false));
-    tbody.addEventListener('click', async event => {
+    [tbodyAcesso, tbodyContato].forEach(tbody => tbody.addEventListener('click', async event => {
         const button = event.target.closest('.btn-detalhes-uso');
         if (!button) return;
         const modalEl = document.getElementById('modalDetalhesUso');
@@ -439,7 +554,7 @@ require_once __DIR__ . '/header.php';
         } catch (error) {
             body.innerHTML = `<div class="gp-usage-state is-error"><span class="gp-usage-state-icon"><i class="bi bi-exclamation-triangle"></i></span><strong>N\u00e3o foi poss\u00edvel carregar o uso</strong><span>${esc(error.message || 'Tente novamente em instantes.')}</span></div>`;
         }
-    });
+    }));
     carregar(false, true);
 })();
 </script>

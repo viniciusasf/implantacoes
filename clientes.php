@@ -147,6 +147,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 
     // NOVOS CAMPOS
     $num_licencas = $_POST['num_licencas'] ?? 0;
+    $plano = trim((string) ($_POST['plano'] ?? ''));
     $chamados = $_POST['chamados'] ?? '';
     $link_videos = trim($_POST['link_videos'] ?? '');
     $serial = trim($_POST['serial'] ?? '');
@@ -163,12 +164,17 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     $recursos = is_array($recursos_arr) ? implode(', ', $recursos_arr) : (string)$recursos_arr;
 
     try {
+        $temPlano = $pdo->query("SHOW COLUMNS FROM `clientes` LIKE 'plano'")->fetch(PDO::FETCH_ASSOC);
+        if (!$temPlano) {
+            $pdo->exec("ALTER TABLE `clientes` ADD COLUMN `plano` VARCHAR(100) NULL AFTER `num_licencas`");
+        }
+
         if (isset($_POST['id_cliente']) && !empty($_POST['id_cliente'])) {
             // UPDATE com novos campos
             $stmt = $pdo->prepare("UPDATE `clientes` SET 
                 `fantasia`=?, `servidor`=?, `vendedor`=?, `telefone_ddd`=?, 
                 `data_inicio`=?, `data_fim`=?, `data_previsao_encerramento`=?, `id_cliente_api`=?, 
-                `emitir_nf`=?, `configurado`=?, `tipo_nf`=?, `emitir_boleto`=?, `boleto_configurado`=?, `usar_tef`=?, `tef_configurado`=?, `num_licencas`=?, `anexo`=?, `chamados`=?, `recursos`=?, `link_videos`=?, `serial`=?, `cnpj`=?, `uf`=?
+                `emitir_nf`=?, `configurado`=?, `tipo_nf`=?, `emitir_boleto`=?, `boleto_configurado`=?, `usar_tef`=?, `tef_configurado`=?, `num_licencas`=?, `plano`=?, `anexo`=?, `chamados`=?, `recursos`=?, `link_videos`=?, `serial`=?, `cnpj`=?, `uf`=?
                 WHERE `id_cliente`=?");
             $stmt->execute([
                 $fantasia,
@@ -187,6 +193,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 $usar_tef,
                 $tef_configurado,
                 $num_licencas,
+                $plano ?: null,
                 $anexo,
                 $chamados,
                 $recursos,
@@ -206,8 +213,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             $stmt = $pdo->prepare("INSERT INTO `clientes` (
                 `fantasia`, `servidor`, `vendedor`, `telefone_ddd`, 
                 `data_inicio`, `data_fim`, `data_previsao_encerramento`, `id_cliente_api`,
-                `emitir_nf`, `configurado`, `tipo_nf`, `emitir_boleto`, `boleto_configurado`, `usar_tef`, `tef_configurado`, `num_licencas`, `anexo`, `chamados`, `recursos`, `link_videos`, `serial`, `cnpj`, `uf`, `link_drive`
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                `emitir_nf`, `configurado`, `tipo_nf`, `emitir_boleto`, `boleto_configurado`, `usar_tef`, `tef_configurado`, `num_licencas`, `plano`, `anexo`, `chamados`, `recursos`, `link_videos`, `serial`, `cnpj`, `uf`, `link_drive`
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
             $stmt->execute([
                 $fantasia,
                 $servidor,
@@ -225,6 +232,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 $usar_tef,
                 $tef_configurado,
                 $num_licencas,
+                $plano ?: null,
                 $anexo,
                 $chamados,
                 $recursos,
