@@ -2,6 +2,13 @@
 date_default_timezone_set('America/Sao_Paulo');
 require_once 'config.php';
 
+// Garante a coluna de preferência TEF também quando o relatório é a primeira tela acessada.
+foreach (['usar_tef', 'tef_configurado'] as $colunaTef) {
+    if (!$pdo->query("SHOW COLUMNS FROM clientes LIKE " . $pdo->quote($colunaTef))->fetch(PDO::FETCH_ASSOC)) {
+        $pdo->exec("ALTER TABLE clientes ADD COLUMN `{$colunaTef}` VARCHAR(10) NULL DEFAULT NULL");
+    }
+}
+
 // ─── FILTROS ───────────────────────────────────────────────────────────
 $data_inicio_padrao   = '2026-01-01';
 $filtro_data_inicio   = isset($_GET['data_inicio'])   ? trim($_GET['data_inicio'])   : $data_inicio_padrao;
@@ -22,6 +29,54 @@ $data_fim_sql    = $filtro_data_fim . ' 23:59:59';
 // ─── LISTAS PARA FILTROS ───────────────────────────────────────────────
 $vendedores_lista = $pdo->query("SELECT DISTINCT vendedor FROM clientes WHERE vendedor IS NOT NULL AND vendedor != '' ORDER BY vendedor")->fetchAll(PDO::FETCH_COLUMN);
 $servidores_lista = $pdo->query("SELECT DISTINCT servidor FROM clientes WHERE servidor IS NOT NULL AND servidor != '' ORDER BY servidor")->fetchAll(PDO::FETCH_COLUMN);
+
+// Todos os clientes, independente da configuração de faturamento ou do período do relatório.
+$clientes_faturamento = $pdo->query("SELECT id_cliente, fantasia, emitir_nf, configurado, emitir_boleto, boleto_configurado, usar_tef, tef_configurado
+    FROM clientes
+    WHERE data_fim IS NULL OR data_fim = '0000-00-00'
+    ORDER BY fantasia")->fetchAll(PDO::FETCH_ASSOC);
+
+// Prioriza pendências no farol; em cada grupo, mantém ordem alfabética.
+$prioridadeFarol = static function (array $cliente): int {
+    $nf = $cliente['emitir_nf'] ?? '';
+    $boleto = $cliente['emitir_boleto'] ?? '';
+    $tef = $cliente['usar_tef'] ?? '';
+    $nfInfo = in_array($nf, ['Sim', 'Não'], true);
+    $boletoInfo = in_array($boleto, ['Sim', 'Não'], true);
+    $tefInfo = in_array($tef, ['Sim', 'Não'], true);
+    $semEmissao = $nfInfo && $boletoInfo && $tefInfo && $nf !== 'Sim' && $boleto !== 'Sim' && $tef !== 'Sim';
+    if ($semEmissao) return 2;
+
+    $configurado = $nfInfo && $boletoInfo && $tefInfo
+        && ($nf !== 'Sim' || ($cliente['configurado'] ?? '') === 'Sim')
+        && ($boleto !== 'Sim' || ($cliente['boleto_configurado'] ?? '') === 'Sim')
+        && ($tef !== 'Sim' || ($cliente['tef_configurado'] ?? '') === 'Sim');
+    return $configurado ? 1 : 0;
+};
+$prioridadeEtapa = static function ($uso, $configuracao): int {
+    if ($uso === 'Sim') return $configuracao === 'Sim' ? 1 : 0;
+    if ($uso === 'Não') return 2;
+    return 3;
+};
+usort($clientes_faturamento, static function (array $a, array $b) use ($prioridadeFarol, $prioridadeEtapa): int {
+    $criteriosA = [
+        $prioridadeFarol($a),
+        $prioridadeEtapa($a['emitir_nf'] ?? '', $a['configurado'] ?? ''),
+        $prioridadeEtapa($a['usar_tef'] ?? '', $a['tef_configurado'] ?? ''),
+        $prioridadeEtapa($a['emitir_boleto'] ?? '', $a['boleto_configurado'] ?? ''),
+    ];
+    $criteriosB = [
+        $prioridadeFarol($b),
+        $prioridadeEtapa($b['emitir_nf'] ?? '', $b['configurado'] ?? ''),
+        $prioridadeEtapa($b['usar_tef'] ?? '', $b['tef_configurado'] ?? ''),
+        $prioridadeEtapa($b['emitir_boleto'] ?? '', $b['boleto_configurado'] ?? ''),
+    ];
+    foreach ($criteriosA as $indice => $prioridade) {
+        $comparacao = $prioridade <=> $criteriosB[$indice];
+        if ($comparacao !== 0) return $comparacao;
+    }
+    return strcasecmp($a['fantasia'] ?? '', $b['fantasia'] ?? '');
+});
 
 // ─── QUERY PRINCIPAL ───────────────────────────────────────────────────
 $sql = "SELECT 
@@ -209,7 +264,9 @@ $sql_performance_cliente = "
     LEFT JOIN treinamentos t ON c.id_cliente = t.id_cliente
     WHERE (c.data_fim IS NULL OR c.data_fim = '0000-00-00')
     GROUP BY c.id_cliente, c.fantasia
-    ORDER BY realizados DESC, total_historico DESC
+    ORDER BY CASE WHEN total_historico > 0 THEN realizados / total_historico ELSE 0 END DESC,
+             total_historico DESC,
+             cliente ASC
 ";
 $stmt_perf = $pdo->prepare($sql_performance_cliente);
 $stmt_perf->execute();
@@ -570,6 +627,20 @@ include 'header.php';
     border: 1px solid rgba(67,97,238,0.15);
 }
 
+.billing-row-pendente { background: #fff8e1 !important; }
+.billing-row-configurado { background: #e8f5e9 !important; }
+.billing-row-neutro { background: #f1f5f9 !important; }
+[data-theme="dark"] .billing-row-pendente,
+[data-theme="dark"] .billing-row-pendente td { background: #3b321b !important; color: #f8fafc !important; }
+[data-theme="dark"] .billing-row-configurado,
+[data-theme="dark"] .billing-row-configurado td { background: #173322 !important; color: #f8fafc !important; }
+[data-theme="dark"] .billing-row-neutro,
+[data-theme="dark"] .billing-row-neutro td { background: #252d38 !important; color: #f8fafc !important; }
+.billing-step { display: inline-flex; align-items: center; gap: .35rem; border-radius: 999px; padding: .35rem .65rem; font-size: .75rem; font-weight: 700; white-space: nowrap; }
+.billing-step-ok { color: #166534; background: #dcfce7; }
+.billing-step-pendente { color: #92400e; background: #fef3c7; }
+.billing-step-neutro { color: #475569; background: #e2e8f0; }
+
 /* Print Styles */
 @media print {
     /* Layout */
@@ -808,6 +879,96 @@ include 'header.php';
         </div>
     </div>
     <?php endif; ?>
+
+    <!-- Faturamento dos clientes -->
+    <div class="report-table-container gsap-reveal mb-4">
+        <div class="report-table-header">
+            <div>
+                <h5 class="fw-800 mb-1 d-flex align-items-center gap-2"><i class="bi bi-receipt text-primary"></i> Faturamento dos Clientes</h5>
+                <span class="text-muted small">Todos os clientes. Verde: faturamento configurado; amarelo: informação ou configuração pendente; cinza: não emite.</span>
+            </div>
+        </div>
+        <div class="table-responsive" style="max-height: 500px; overflow-y: auto;">
+            <table class="report-table">
+                <thead><tr><th class="ps-4">Cliente</th><th class="text-center">Nota Fiscal</th><th class="text-center">Boleto</th><th class="text-center">TEF</th><th class="text-center">Farol</th><th class="text-center">Ação</th></tr></thead>
+                <tbody>
+                    <?php if (empty($clientes_faturamento)): ?>
+                        <tr><td colspan="6" class="text-center py-4 text-muted">Nenhum cliente encontrado.</td></tr>
+                    <?php else: foreach ($clientes_faturamento as $cf):
+                        $nfSolicitada = ($cf['emitir_nf'] ?? '') === 'Sim';
+                        $boletoSolicitado = ($cf['emitir_boleto'] ?? '') === 'Sim';
+                        $nfInformada = in_array($cf['emitir_nf'] ?? '', ['Sim', 'Não'], true);
+                        $boletoInformado = in_array($cf['emitir_boleto'] ?? '', ['Sim', 'Não'], true);
+                        $tefInformado = in_array($cf['usar_tef'] ?? '', ['Sim', 'Não'], true);
+                        $tefUsado = ($cf['usar_tef'] ?? '') === 'Sim';
+                        $tefConfigurado = ($cf['tef_configurado'] ?? '') === 'Sim';
+                        $nfOk = !$nfSolicitada || ($cf['configurado'] ?? '') === 'Sim';
+                        $boletoOk = !$boletoSolicitado || ($cf['boleto_configurado'] ?? '') === 'Sim';
+                        $temConfiguracao = $nfSolicitada || $boletoSolicitado || $tefUsado;
+                        $tefOk = !$tefUsado || $tefConfigurado;
+                        $faturamentoOk = $temConfiguracao && $nfInformada && $boletoInformado && $tefInformado && $nfOk && $boletoOk && $tefOk;
+                        $semEmissao = $nfInformada && $boletoInformado && $tefInformado && !$temConfiguracao;
+                        $linhaClasse = $faturamentoOk ? 'billing-row-configurado' : ($semEmissao ? 'billing-row-neutro' : 'billing-row-pendente');
+                        $badge = static function ($emissao, $configurado) {
+                            if ($emissao === 'Não') return '<span class="billing-step billing-step-neutro"><i class="bi bi-dash-circle"></i>Não emite</span>';
+                            if ($emissao !== 'Sim') return '<span class="billing-step billing-step-neutro"><i class="bi bi-question-circle"></i>Não informado</span>';
+                            $ok = $configurado === 'Sim';
+                            return '<span class="billing-step ' . ($ok ? 'billing-step-ok' : 'billing-step-pendente') . '"><i class="bi ' . ($ok ? 'bi-check-circle-fill' : 'bi-hourglass-split') . '"></i>' . ($ok ? 'Configurado' : 'Pendente') . '</span>';
+                        };
+                    ?>
+                        <tr class="<?= $linhaClasse ?>">
+                            <td class="ps-4 fw-bold"><?= htmlspecialchars($cf['fantasia'] ?? '—', ENT_QUOTES, 'UTF-8') ?></td>
+                            <td class="text-center"><?= $badge($cf['emitir_nf'] ?? '', $cf['configurado'] ?? '') ?></td>
+                            <td class="text-center"><?= $badge($cf['emitir_boleto'] ?? '', $cf['boleto_configurado'] ?? '') ?></td>
+                            <td class="text-center">
+                                <span class="billing-step <?= !$tefInformado ? 'billing-step-pendente' : ($tefUsado ? 'billing-step-ok' : 'billing-step-neutro') ?>"><i class="bi <?= !$tefInformado ? 'bi-question-circle' : ($tefUsado ? 'bi-check-circle-fill' : 'bi-dash-circle') ?>"></i><?= $tefInformado ? ($tefUsado ? 'Usa TEF' : 'N&#227;o usa TEF') : 'N&#227;o informado' ?></span>
+                                <?php if ($tefUsado): ?><br><span class="billing-step mt-1 <?= $tefConfigurado ? 'billing-step-ok' : 'billing-step-pendente' ?>"><i class="bi <?= $tefConfigurado ? 'bi-check-circle-fill' : 'bi-hourglass-split' ?>"></i><?= $tefConfigurado ? 'Configurado' : 'Pendente' ?></span><?php endif; ?>
+                            </td>
+                            <td class="text-center"><span class="billing-step <?= $faturamentoOk ? 'billing-step-ok' : ($semEmissao ? 'billing-step-neutro' : 'billing-step-pendente') ?>"><i class="bi <?= $faturamentoOk ? 'bi-check-circle-fill' : ($semEmissao ? 'bi-dash-circle' : 'bi-exclamation-circle-fill') ?>"></i><?= $faturamentoOk ? 'Tudo configurado' : ($semEmissao ? 'Não emite' : 'Pendente') ?></span></td>
+                            <td class="text-center"><button type="button" class="btn btn-sm btn-outline-primary" onclick="abrirModalFaturamento(this)"
+                                data-id="<?= (int)$cf['id_cliente'] ?>"
+                                data-nf="<?= htmlspecialchars($cf['emitir_nf'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+                                data-nf-configurado="<?= htmlspecialchars($cf['configurado'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+                                data-tef="<?= htmlspecialchars($cf['usar_tef'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+                                data-tef-configurado="<?= htmlspecialchars($cf['tef_configurado'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+                                data-boleto="<?= htmlspecialchars($cf['emitir_boleto'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+                                data-boleto-configurado="<?= htmlspecialchars($cf['boleto_configurado'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+                                data-cliente="<?= htmlspecialchars($cf['fantasia'] ?? '', ENT_QUOTES, 'UTF-8') ?>"><i class="bi bi-pencil-square me-1"></i>Configurar</button></td>
+                        </tr>
+                    <?php endforeach; endif; ?>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="modal fade" id="modalFaturamentoRelatorio" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <form class="modal-content border-0 shadow-lg" id="formFaturamentoRelatorio" style="border-radius: 20px;">
+                <div class="modal-header border-0 text-white" style="background: linear-gradient(135deg, #10234f, #174a79 60%, #0f9f9a);">
+                    <div>
+                        <h5 class="modal-title fw-bold text-white"><i class="bi bi-receipt me-2"></i>Configurar Faturamento</h5>
+                        <div class="small opacity-75" id="modalFaturamentoCliente"></div>
+                    </div>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Fechar"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <input type="hidden" name="id_cliente" id="faturamentoIdCliente">
+                    <div class="row g-3">
+                        <div class="col-md-6"><label class="form-label small fw-bold text-muted">Emitir NF?</label><select name="emitir_nf" id="faturamentoEmitirNf" class="form-select" onchange="alternarConfiguracaoFaturamento('nf', this.value)"><option value="">Selecione</option><option value="N&#227;o">N&#227;o</option><option value="Sim">Sim</option></select></div>
+                        <div class="col-md-6"><div id="faturamentoDivNfConfigurado" style="display:none"><label class="form-label small fw-bold text-muted">J&#225; Configurado?</label><select name="configurado" id="faturamentoNfConfigurado" class="form-select"><option value="">Selecione</option><option value="N&#227;o">N&#227;o</option><option value="Sim">Sim</option></select></div></div>
+                        <div class="col-md-6"><label class="form-label small fw-bold text-muted">Usar&#225; TEF?</label><select name="usar_tef" id="faturamentoUsarTef" class="form-select" onchange="alternarConfiguracaoFaturamento('tef', this.value)"><option value="">Selecione</option><option value="N&#227;o">N&#227;o</option><option value="Sim">Sim</option></select></div>
+                        <div class="col-md-6"><div id="faturamentoDivTefConfigurado" style="display:none"><label class="form-label small fw-bold text-muted">TEF j&#225; Configurado?</label><select name="tef_configurado" id="faturamentoTefConfigurado" class="form-select"><option value="">Selecione</option><option value="N&#227;o">N&#227;o</option><option value="Sim">Sim</option></select></div></div>
+                        <div class="col-md-6"><label class="form-label small fw-bold text-muted">Emitir Boletos?</label><select name="emitir_boleto" id="faturamentoEmitirBoleto" class="form-select" onchange="alternarConfiguracaoFaturamento('boleto', this.value)"><option value="">Selecione</option><option value="N&#227;o">N&#227;o</option><option value="Sim">Sim</option></select></div>
+                        <div class="col-md-6"><div id="faturamentoDivBoletoConfigurado" style="display:none"><label class="form-label small fw-bold text-muted">Boleto j&#225; Configurado?</label><select name="boleto_configurado" id="faturamentoBoletoConfigurado" class="form-select"><option value="">Selecione</option><option value="N&#227;o">N&#227;o</option><option value="Sim">Sim</option></select></div></div>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 px-4 pb-4">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="submit" class="btn btn-primary fw-bold" id="salvarFaturamentoBtn"><i class="bi bi-check-lg me-1"></i>Salvar</button>
+                </div>
+            </form>
+        </div>
+    </div>
 
     <!-- Tabela Detalhada -->
     <div class="report-table-container gsap-reveal">
@@ -1133,6 +1294,65 @@ document.addEventListener('DOMContentLoaded', function() {
         stagger: 0.08,
         ease: "power3.out"
     });
+});
+
+function alternarConfiguracaoFaturamento(tipo, valor) {
+    const campos = {
+        nf: ['faturamentoDivNfConfigurado', 'faturamentoNfConfigurado'],
+        tef: ['faturamentoDivTefConfigurado', 'faturamentoTefConfigurado'],
+        boleto: ['faturamentoDivBoletoConfigurado', 'faturamentoBoletoConfigurado']
+    };
+    const [divId, selectId] = campos[tipo] || [];
+    const div = divId ? document.getElementById(divId) : null;
+    const select = selectId ? document.getElementById(selectId) : null;
+    if (!div || !select) return;
+    const deveExibir = valor === 'Sim';
+    div.style.display = deveExibir ? 'block' : 'none';
+    select.disabled = !deveExibir;
+    if (!deveExibir) select.value = '';
+}
+
+function abrirModalFaturamento(botao) {
+    document.getElementById('faturamentoIdCliente').value = botao.dataset.id || '';
+    document.getElementById('modalFaturamentoCliente').textContent = botao.dataset.cliente || '';
+
+    const campos = [
+        ['faturamentoEmitirNf', botao.dataset.nf],
+        ['faturamentoNfConfigurado', botao.dataset.nfConfigurado],
+        ['faturamentoUsarTef', botao.dataset.tef],
+        ['faturamentoTefConfigurado', botao.dataset.tefConfigurado],
+        ['faturamentoEmitirBoleto', botao.dataset.boleto],
+        ['faturamentoBoletoConfigurado', botao.dataset.boletoConfigurado]
+    ];
+    campos.forEach(([id, valor]) => { document.getElementById(id).value = valor || ''; });
+    alternarConfiguracaoFaturamento('nf', botao.dataset.nf || '');
+    alternarConfiguracaoFaturamento('tef', botao.dataset.tef || '');
+    alternarConfiguracaoFaturamento('boleto', botao.dataset.boleto || '');
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('modalFaturamentoRelatorio')).show();
+}
+
+document.getElementById('formFaturamentoRelatorio').addEventListener('submit', async function (event) {
+    event.preventDefault();
+    const botaoSalvar = document.getElementById('salvarFaturamentoBtn');
+    const textoOriginal = botaoSalvar.innerHTML;
+    botaoSalvar.disabled = true;
+    botaoSalvar.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Salvando';
+    try {
+        const resposta = await fetch('salvar_faturamento_cliente.php', {
+            method: 'POST',
+            body: new FormData(this),
+            headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }
+        });
+        const dados = await resposta.json();
+        if (!resposta.ok || !dados.success) throw new Error(dados.message || 'Não foi possível salvar.');
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('modalFaturamentoRelatorio')).hide();
+        window.location.reload();
+    } catch (erro) {
+        alert(erro.message || 'Não foi possível salvar as informações.');
+    } finally {
+        botaoSalvar.disabled = false;
+        botaoSalvar.innerHTML = textoOriginal;
+    }
 });
 </script>
 
