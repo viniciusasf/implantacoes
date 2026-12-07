@@ -1319,6 +1319,9 @@ body, html {
                             <a href="treinamentos_cliente.php?id_cliente=<?= $c['id_cliente'] ?>" class="btn btn-sm btn-action treinamentos" title="Ver Treinamentos">
                                 <i class="bi bi-calendar-check"></i>
                             </a>
+                            <a href="relatorio_encerramento_implantacao.php?id_cliente=<?= (int) $c['id_cliente'] ?>" class="btn btn-sm btn-action" title="Relatório de encerramento" aria-label="Relatório de encerramento de <?= htmlspecialchars($c['fantasia'], ENT_QUOTES, 'UTF-8') ?>">
+                                <i class="bi bi-file-earmark-text"></i>
+                            </a>
                             <a href="treinamento_efetivo.php?id_cliente=<?= $c['id_cliente'] ?>" class="btn btn-sm btn-action efetivo" title="Treinamento Efetivo">
                                 <i class="bi bi-clipboard-data"></i>
                             </a>
@@ -1514,6 +1517,9 @@ body, html {
                                             </button>
                                             <a href="treinamentos_cliente.php?id_cliente=<?= $c['id_cliente'] ?>" class="btn btn-sm btn-action treinamentos" title="Ver Treinamentos">
                                                 <i class="bi bi-calendar-check"></i>
+                                            </a>
+                                            <a href="relatorio_encerramento_implantacao.php?id_cliente=<?= (int) $c['id_cliente'] ?>" class="btn btn-sm btn-action" title="Relatório de encerramento" aria-label="Relatório de encerramento de <?= htmlspecialchars($c['fantasia'], ENT_QUOTES, 'UTF-8') ?>">
+                                                <i class="bi bi-file-earmark-text"></i>
                                             </a>
                                             <a href="treinamento_efetivo.php?id_cliente=<?= $c['id_cliente'] ?>" class="btn btn-sm btn-action efetivo" title="Treinamento Efetivo">
                                                 <i class="bi bi-clipboard-data"></i>

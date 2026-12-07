@@ -515,6 +515,9 @@ body {
                     </div>
                 </div>
                 <div class="d-flex gap-2 flex-wrap">
+                    <a href="relatorio_encerramento_implantacao.php?id_cliente=<?= (int) $id_cliente ?>" class="btn btn-outline-success btn-premium border-0">
+                        <i class="bi bi-file-earmark-text"></i> Relatório de encerramento
+                    </a>
                     <a href="treinamento_efetivo.php?id_cliente=<?= (int) $id_cliente ?>" class="btn btn-outline-primary btn-premium border-0">
                         <i class="bi bi-clipboard-data"></i> Treinamento Efetivo
                     </a>

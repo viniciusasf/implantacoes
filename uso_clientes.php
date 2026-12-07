@@ -55,6 +55,22 @@ require_once __DIR__ . '/header.php';
                     <span class="uso-dashboard-percent" id="uso-percentual-inativo">—</span>
                 </span>
             </article>
+            <article class="uso-dashboard-card uso-dashboard-bloqueado">
+                <span class="uso-dashboard-icon"><i class="bi bi-lock"></i></span>
+                <span class="uso-dashboard-copy">
+                    <span class="uso-dashboard-label">Sistema bloqueado</span>
+                    <strong class="uso-dashboard-count" id="uso-clientes-bloqueados">—</strong>
+                    <span class="uso-dashboard-percent">DDU = -1</span>
+                </span>
+            </article>
+            <article class="uso-dashboard-card uso-dashboard-financeiro">
+                <span class="uso-dashboard-icon"><i class="bi bi-receipt"></i></span>
+                <span class="uso-dashboard-copy">
+                    <span class="uso-dashboard-label">Financeiro atrasado</span>
+                    <strong class="uso-dashboard-count" id="uso-clientes-financeiro">—</strong>
+                    <span class="uso-dashboard-percent">conforme situação da mesa</span>
+                </span>
+            </article>
         </div>
         <div class="uso-dashboard-progress" role="img" aria-label="Distribuição percentual de clientes por último acesso">
             <span class="uso-progress-recente" id="uso-barra-recente"></span>
@@ -81,13 +97,23 @@ require_once __DIR__ . '/header.php';
                         <i class="bi bi-chat-square-text me-1"></i>Último Contato
                     </button>
                 </li>
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link fw-bold" id="aba-continuidade-tab" data-bs-toggle="tab" data-bs-target="#aba-continuidade" type="button" role="tab" aria-controls="aba-continuidade" aria-selected="false">
+                        <i class="bi bi-pause-circle me-1"></i>Continuidade interrompida
+                    </button>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link fw-bold" id="aba-acompanhamento-tab" data-bs-toggle="tab" data-bs-target="#aba-acompanhamento" type="button" role="tab" aria-controls="aba-acompanhamento" aria-selected="false">
+                        <i class="bi bi-chat-square-text me-1"></i>Acompanhamento
+                    </button>
+                </li>
             </ul>
             <div class="tab-content">
                 <div class="tab-pane fade show active" id="aba-acesso" role="tabpanel" aria-labelledby="aba-acesso-tab">
                     <div class="table-responsive">
                         <table class="table table-hover align-middle mb-0">
                             <thead><tr style="background:var(--bg-body);font-size:.72rem;text-transform:uppercase;color:var(--text-muted)">
-                                <th class="px-4 py-3">Cliente</th><th>Último Acesso</th><th>Último Contato</th><th>ID API</th><th>SERIAL cadastrado</th><th>Conferência SERIAL</th><th>Detalhes</th>
+                                <th class="px-4 py-3">Cliente</th><th>Último Acesso</th><th>Faturamento</th><th>Situação</th><th>ID API</th><th>SERIAL cadastrado</th><th>Conferência SERIAL</th><th>Detalhes</th>
                             </tr></thead>
                             <tbody id="uso-clientes-acesso"></tbody>
                         </table>
@@ -97,9 +123,33 @@ require_once __DIR__ . '/header.php';
                     <div class="table-responsive">
                         <table class="table table-hover align-middle mb-0">
                             <thead><tr style="background:var(--bg-body);font-size:.72rem;text-transform:uppercase;color:var(--text-muted)">
-                                <th class="px-4 py-3">Cliente</th><th>Último Contato</th><th>Último Acesso</th><th>ID API</th><th>SERIAL cadastrado</th><th>Conferência SERIAL</th><th>Detalhes</th>
+                                <th class="px-4 py-3">Cliente</th><th>Último Contato</th><th>Faturamento</th><th>Situação</th><th>ID API</th><th>SERIAL cadastrado</th><th>Conferência SERIAL</th><th>Detalhes</th>
                             </tr></thead>
                             <tbody id="uso-clientes-contato"></tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="tab-pane fade" id="aba-continuidade" role="tabpanel" aria-labelledby="aba-continuidade-tab">
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead><tr style="background:var(--bg-body);font-size:.72rem;text-transform:uppercase;color:var(--text-muted)">
+                                <th class="px-4 py-3">Cliente</th><th>Último Contato</th><th>Faturamento</th><th>Situação</th><th>ID API</th><th>SERIAL cadastrado</th><th>Conferência SERIAL</th><th>Detalhes</th>
+                            </tr></thead>
+                            <tbody id="uso-clientes-continuidade"></tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="tab-pane fade" id="aba-acompanhamento" role="tabpanel" aria-labelledby="aba-acompanhamento-tab">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 px-4 py-3">
+                        <p id="acompanhamento-status" class="small text-muted mb-0" aria-live="polite">Abra esta guia para carregar o contato mais recente de cada cliente.</p>
+                        <button type="button" class="btn btn-outline-primary btn-sm" id="btn-atualizar-acompanhamentos"><i class="bi bi-arrow-clockwise me-1"></i>Atualizar acompanhamentos</button>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead><tr style="background:var(--bg-body);font-size:.72rem;text-transform:uppercase;color:var(--text-muted)">
+                                <th class="px-4 py-3">Cliente</th><th>Último contato</th><th>Registro do acompanhamento</th><th>ID API</th><th>Abrir no GestãoPro</th>
+                            </tr></thead>
+                            <tbody id="uso-clientes-acompanhamento"><tr><td colspan="5" class="text-center py-4 text-muted">Abra a guia para consultar os acompanhamentos.</td></tr></tbody>
                         </table>
                     </div>
                 </div>
@@ -134,17 +184,38 @@ require_once __DIR__ . '/header.php';
 [data-theme="dark"] .table.table-hover tbody .uso-contato-verde:hover > td { background-color:#205238 !important; }
 [data-theme="dark"] .table.table-hover tbody .uso-contato-laranja:hover > td { background-color:#614223 !important; }
 [data-theme="dark"] .table.table-hover tbody .uso-contato-vermelho:hover > td { background-color:#603036 !important; }
+.uso-contato-pendente > td:first-child { box-shadow:inset 4px 0 #f59e0b; }
+.uso-contato-pendente-label { display:inline-flex; margin-top:5px; padding:2px 6px; border-radius:4px; color:#92400e; background:#fef3c7; font-size:.67rem; font-weight:700; }
+[data-theme="dark"] .uso-contato-pendente-label { color:#fde68a; background:#78350f; }
+.uso-faturamento-badge { display:inline-flex; align-items:center; padding:4px 8px; border-radius:999px; font-size:.70rem; font-weight:700; white-space:nowrap; }
+.uso-faturamento-ok { color:#166534; background:#dcfce7; }
+.uso-faturamento-pendente { color:#92400e; background:#fef3c7; }
+.uso-faturamento-neutro { color:#475569; background:#e2e8f0; }
+[data-theme="dark"] .uso-faturamento-ok { color:#86efac; background:#173d2b; }
+[data-theme="dark"] .uso-faturamento-pendente { color:#fde68a; background:#78350f; }
+[data-theme="dark"] .uso-faturamento-neutro { color:#cbd5e1; background:#334155; }
+.uso-situacao-badge { display:inline-flex; align-items:center; gap:5px; padding:4px 8px; border-radius:999px; font-size:.70rem; font-weight:700; white-space:nowrap; }
+.uso-situacao-bloqueado { color:#991b1b; background:#fee2e2; }
+.uso-situacao-financeiro { color:#92400e; background:#fef3c7; }
+.uso-situacao-interrompida { color:#9a3412; background:#ffedd5; }
+.uso-situacao-normal { color:#166534; background:#dcfce7; }
+[data-theme="dark"] .uso-situacao-bloqueado { color:#fca5a5; background:#4a2428; }
+[data-theme="dark"] .uso-situacao-financeiro { color:#fde68a; background:#78350f; }
+[data-theme="dark"] .uso-situacao-interrompida { color:#fdba74; background:#4a321a; }
+[data-theme="dark"] .uso-situacao-normal { color:#86efac; background:#173d2b; }
 .uso-dashboard { padding:20px; border:1px solid var(--border-color); border-radius:18px; background:var(--bg-card); }
 .uso-dashboard-heading { display:flex; justify-content:space-between; align-items:center; margin-bottom:15px; }
 .uso-dashboard-kicker { color:var(--primary); font-size:.65rem; font-weight:800; letter-spacing:.14em; }
 .uso-dashboard-title { margin:3px 0 2px; color:var(--text-dark); font-size:1.05rem; font-weight:750; }
 .uso-dashboard-caption { color:var(--text-muted); font-size:.76rem; }
-.uso-dashboard-cards { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:11px; }
+.uso-dashboard-cards { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:11px; }
 .uso-dashboard-card { --uso-accent:#64748b; display:flex; align-items:center; gap:11px; min-width:0; padding:14px; border:1px solid var(--border-color); border-radius:14px; background:var(--bg-body); }
 .uso-dashboard-total { --uso-accent:#4361ee; }
 .uso-dashboard-recente { --uso-accent:#16a34a; }
 .uso-dashboard-atencao { --uso-accent:#ea580c; }
 .uso-dashboard-inativo { --uso-accent:#dc2626; }
+.uso-dashboard-bloqueado { --uso-accent:#dc2626; }
+.uso-dashboard-financeiro { --uso-accent:#b45309; }
 .uso-dashboard-icon { display:grid; place-items:center; flex:0 0 36px; height:36px; border-radius:11px; color:var(--uso-accent); background:color-mix(in srgb,var(--uso-accent) 12%,transparent); font-size:1rem; }
 .uso-dashboard-copy { display:grid; min-width:0; gap:2px; }
 .uso-dashboard-label { color:var(--text-muted); font-size:.69rem; line-height:1.25; }
@@ -202,6 +273,26 @@ require_once __DIR__ . '/header.php';
 .gp-usage-panel-head { display:flex; align-items:center; gap:10px; margin-bottom:13px; }
 .gp-usage-panel-icon { display:grid; place-items:center; flex:0 0 31px; height:31px; border-radius:10px; color:var(--primary); background:var(--primary-light); }
 .gp-usage-panel-title { margin:0; color:var(--text-dark); font-size:.86rem; font-weight:750; }
+.gp-usage-trend { display:grid; gap:17px; }
+.gp-usage-trend-metric { display:grid; min-width:0; gap:8px; }
+.gp-usage-trend-heading { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.gp-usage-trend-name { color:var(--text-dark); font-size:.76rem; font-weight:750; }
+.gp-usage-trend-total { display:block; margin-top:2px; color:var(--text-muted); font-size:.66rem; }
+.gp-usage-trend-change { flex:0 0 auto; color:var(--text-muted); font-size:.72rem; font-weight:750; text-align:right; }
+.gp-usage-trend-change.is-up { color:#15803d; }
+.gp-usage-trend-change.is-down { color:#c2410c; }
+.gp-usage-trend-change small { display:block; color:var(--text-muted); font-size:.61rem; font-weight:500; }
+.gp-usage-trend-bars { display:grid; grid-template-columns:repeat(14,minmax(0,1fr)); align-items:stretch; gap:4px; height:72px; }
+.gp-usage-trend-day { display:grid; grid-template-rows:1fr auto; min-width:0; gap:4px; text-align:center; }
+.gp-usage-trend-day:nth-child(8) { border-left:1px dashed var(--border-color); padding-left:4px; }
+.gp-usage-trend-track { display:flex; align-items:end; height:100%; overflow:hidden; border-radius:4px; background:var(--bg-body); }
+.gp-usage-trend-bar { display:block; width:100%; min-height:0; border-radius:4px 4px 0 0; background:#94a3b8; }
+.gp-usage-trend-day.is-current .gp-usage-trend-bar { background:#0d9488; }
+.gp-usage-trend-day small { overflow:hidden; color:var(--text-muted); font-size:.58rem; line-height:1; }
+.gp-usage-trend-legend { display:flex; flex-wrap:wrap; gap:12px; color:var(--text-muted); font-size:.65rem; }
+.gp-usage-trend-legend span { display:inline-flex; align-items:center; gap:5px; }
+.gp-usage-trend-legend i { width:8px; height:8px; border-radius:2px; background:#94a3b8; }
+.gp-usage-trend-legend .is-current { background:#0d9488; }
 .gp-usage-table-wrap { overflow:auto; border:1px solid var(--border-color); border-radius:11px; }
 .gp-usage-table { min-width:520px; margin:0; color:var(--text-dark); font-size:.77rem; }
 .gp-usage-table thead th { padding:10px 12px; border-bottom:1px solid var(--border-color); color:var(--text-muted); background:var(--bg-body); font-size:.64rem; letter-spacing:.06em; text-transform:uppercase; }
@@ -230,13 +321,18 @@ require_once __DIR__ . '/header.php';
     .gp-usage-panel { padding:14px 12px; }
 }
 @media (prefers-reduced-motion:reduce) { .gp-usage-card { animation:none; } }
-
 </style>
 
 <script>
 (() => {
     const tbodyAcesso = document.getElementById('uso-clientes-acesso');
     const tbodyContato = document.getElementById('uso-clientes-contato');
+    const tbodyContinuidade = document.getElementById('uso-clientes-continuidade');
+    const tbodyAcompanhamento = document.getElementById('uso-clientes-acompanhamento');
+    const statusAcompanhamento = document.getElementById('acompanhamento-status');
+    const btnAcompanhamento = document.getElementById('btn-atualizar-acompanhamentos');
+    let acompanhamentosCarregados = false;
+    let carregandoAcompanhamentos = false;
     const status = document.getElementById('uso-status');
     const btn = document.getElementById('btn-atualizar-uso');
     const icoBtn = document.getElementById('ico-atualizar-uso');
@@ -244,8 +340,110 @@ require_once __DIR__ . '/header.php';
     const badgeHora = document.getElementById('badge-hora-uso');
     let clientesUsoAtual = [];
     let contatosPorClienteAtual = new Map();
+    let detalhesPorClienteAtual = new Map();
     const acessosAtualizados = new Map();
     const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    const parseDataAcompanhamento = value => {
+        if (value === null || value === undefined || value === '') return null;
+        const text = String(value).trim();
+        const br = text.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
+        if (br) {
+            return new Date(Number(br[3]), Number(br[2]) - 1, Number(br[1]), Number(br[4] || 0), Number(br[5] || 0), Number(br[6] || 0));
+        }
+        const iso = text.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T\s](\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+        const date = iso
+            ? new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]), Number(iso[4] || 0), Number(iso[5] || 0), Number(iso[6] || 0))
+            : new Date(text);
+        return Number.isNaN(date.getTime()) ? null : date;
+    };
+    const obterHoraAcompanhamento = value => {
+        if (value === null || value === undefined || value === '') return null;
+        const text = String(value).trim();
+        const iso = text.match(/T(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+        if (iso) return [Number(iso[1]), Number(iso[2]), Number(iso[3] || 0)];
+        const br = text.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+        if (br) return [Number(br[1]), Number(br[2]), Number(br[3] || 0)];
+        const date = parseDataAcompanhamento(text);
+        return date ? [date.getHours(), date.getMinutes(), date.getSeconds()] : null;
+    };
+    const obterMaisRecente = dados => {
+        const candidatos = [];
+        const chavesData = /^(DATA|DATA_CONTATO|DATA_ACOMPANHAMENTO|DATA_CADASTRO|DATA_REGISTRO|CRIADO_EM|CREATED_AT|DT_CADASTRO|DTHR|DATAHORA|DATE|TIMESTAMP)$/i;
+        const chavesHora = /^(HORA|HORARIO|HORAREAL_RETORNO|HORA_RETORNO|HORA_CONTATO|HRACOMP|HORA_ACOMPANHAMENTO)$/i;
+        const chavesTexto = /^(CONTATO|DESCRICAO|DETALHE|MENSAGEM|TEXTO|OBSERVACAO|ACOMPANHAMENTO|HISTORICO|REGISTRO)$/i;
+        const visitar = (valor, profundidade = 0) => {
+            if (!valor || typeof valor !== 'object' || profundidade > 12) return;
+            if (Array.isArray(valor)) { valor.forEach(item => visitar(item, profundidade + 1)); return; }
+
+            const entradas = Object.entries(valor);
+            const dataItem = entradas.find(([chave, item]) => chavesData.test(chave) && parseDataAcompanhamento(item));
+            const textoItem = entradas.find(([chave, item]) => chavesTexto.test(chave) && (typeof item === 'string' || typeof item === 'number'));
+            if (dataItem) {
+                let data = parseDataAcompanhamento(dataItem[1]);
+                const horaItem = entradas.find(([chave, item]) => chavesHora.test(chave) && obterHoraAcompanhamento(item));
+                if (data && horaItem) {
+                    const hora = obterHoraAcompanhamento(horaItem[1]);
+                    data = new Date(data.getFullYear(), data.getMonth(), data.getDate(), hora[0], hora[1], hora[2], 0);
+                }
+                const texto = textoItem ? String(textoItem[1]).trim() : '';
+                candidatos.push({data, texto});
+            }
+            entradas.forEach(([, item]) => visitar(item, profundidade + 1));
+        };
+        visitar(dados);
+        return candidatos.sort((a, b) => b.data - a.data)[0] || null;
+    };
+    async function carregarAcompanhamentos(forcar = false) {
+        if (carregandoAcompanhamentos || (!forcar && acompanhamentosCarregados)) return;
+        if (!clientesUsoAtual.length) {
+            acompanhamentosCarregados = false;
+            statusAcompanhamento.textContent = 'Aguarde o carregamento da lista de clientes e tente novamente.';
+            tbodyAcompanhamento.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-muted">Carregando a lista de clientes. Tente novamente em instantes.</td></tr>';
+            return;
+        }
+        const ids = [...new Set(clientesUsoAtual.map(cliente => String(cliente.id_cliente_api || '').trim()).filter(id => /^\d+$/.test(id)))];
+        if (!ids.length) {
+            acompanhamentosCarregados = false;
+            tbodyAcompanhamento.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-muted">Nenhum cliente possui ID API válido.</td></tr>';
+            statusAcompanhamento.textContent = 'Não há clientes com ID API para consultar.';
+            acompanhamentosCarregados = false;
+            return;
+        }
+        carregandoAcompanhamentos = true;
+        btnAcompanhamento.disabled = true;
+        statusAcompanhamento.textContent = `Consultando os acompanhamentos de ${ids.length.toLocaleString('pt-BR')} clientes…`;
+        tbodyAcompanhamento.innerHTML = '<tr><td colspan="5" class="text-center py-4"><span class="spinner-border spinner-border-sm text-primary me-2" role="status"></span>Carregando os registros mais recentes…</td></tr>';
+        try {
+            const parametros = new URLSearchParams({endpoint:'acompanhamentos_cliente_lote', ids:ids.join(',')});
+            if (forcar) parametros.set('forcar', '1');
+            const response = await fetch(`api_gestaopro_bridge.php?${parametros.toString()}`, {cache:'no-store',headers:{'Accept':'application/json','X-Requested-With':'XMLHttpRequest'}});
+            const json = await response.json();
+            if (!response.ok || !json.sucesso) throw new Error(json.erro || 'Não foi possível carregar os acompanhamentos.');
+            const dadosPorId = json.dados || {};
+            const linhas = clientesUsoAtual.filter(cliente => /^\d+$/.test(String(cliente.id_cliente_api || ''))).map(cliente => {
+                const id = String(cliente.id_cliente_api);
+                const leituraDisponivel = Object.prototype.hasOwnProperty.call(dadosPorId, id);
+                const ultimo = leituraDisponivel ? obterMaisRecente(dadosPorId[id]) : null;
+                const dataTexto = ultimo ? new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short'}).format(ultimo.data) : `<span class="text-muted">${leituraDisponivel ? 'Sem acompanhamento registrado' : 'Leitura indisponível'}</span>`;
+                const mensagem = ultimo?.texto ? esc(ultimo.texto) : '<span class="text-muted">Sem texto no registro</span>';
+                const link = `https://interno.gestaopro.srv.br/?cliente=${encodeURIComponent(id)}&aba=implantacao`;
+                const rowClass = contactRowLevel(ultimo?.data);
+                return {cliente, ultimo, html:`<tr class="${rowClass}"><td class="px-4 fw-semibold">${esc(cliente.fantasia || 'Cliente')}</td><td class="text-nowrap">${dataTexto}</td><td style="min-width:260px;white-space:normal">${mensagem}</td><td>${esc(id)}</td><td><a class="btn btn-sm btn-outline-success" href="${link}" target="_blank" rel="noopener noreferrer"><i class="bi bi-box-arrow-up-right me-1"></i>Abrir</a></td></tr>`};
+            }).sort((a,b) => (b.ultimo?.data.getTime() ?? Number.NEGATIVE_INFINITY) - (a.ultimo?.data.getTime() ?? Number.NEGATIVE_INFINITY) || String(a.cliente.fantasia || '').localeCompare(String(b.cliente.fantasia || ''),'pt-BR'));
+            tbodyAcompanhamento.innerHTML = linhas.map(linha => linha.html).join('') || '<tr><td colspan="5" class="text-center py-4 text-muted">Nenhum cliente encontrado.</td></tr>';
+            const semResposta = Array.isArray(json.ids_sem_dados) ? json.ids_sem_dados.length : 0;
+            statusAcompanhamento.textContent = `Ordenado pelo contato mais recente · ${linhas.filter(linha => linha.ultimo).length.toLocaleString('pt-BR')} com acompanhamento${semResposta ? ` · ${semResposta.toLocaleString('pt-BR')} sem leitura disponível` : ''} · ${json.origem === 'cache' ? 'cache' : 'API'} · ${json.gerado_em || ''}`;
+            acompanhamentosCarregados = true;
+        } catch (error) {
+            statusAcompanhamento.textContent = error.message || 'Falha ao carregar os acompanhamentos.';
+            tbodyAcompanhamento.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-danger">Não foi possível carregar os acompanhamentos. Tente atualizar novamente.</td></tr>';
+        } finally {
+            carregandoAcompanhamentos = false;
+            btnAcompanhamento.disabled = false;
+        }
+    }
+    document.getElementById('aba-acompanhamento-tab').addEventListener('shown.bs.tab', () => carregarAcompanhamentos());
+    btnAcompanhamento.addEventListener('click', () => carregarAcompanhamentos(true));
     const findSerial = value => {
         if (!value || typeof value !== 'object') return '';
         for (const [key, item] of Object.entries(value)) {
@@ -287,15 +485,39 @@ require_once __DIR__ . '/header.php';
             return !latest || date > latest.date ? {date, contato} : latest;
         }, null);
     };
-    const formatLastContact = ultimoContato => {
-        if (!ultimoContato) return '<span class="text-muted">Sem contato registrado</span>';
+    const contactSummary = ultimoContato => {
+        if (!ultimoContato) return '';
         const contato = ultimoContato.contato;
         const canal = contato.canal || contato.CANAL || '';
         const quem = contato.quem || contato.QUEM || '';
         const detalhe = contato.detalhe || contato.DETALHE || '';
-        const resumo = [canal, quem, detalhe].filter(Boolean).join(' - ');
+        return [canal, quem, detalhe].filter(Boolean).join(' - ');
+    };
+    const contactedByVinicius = ultimoContato => contactSummary(ultimoContato)
+        .toLocaleLowerCase('pt-BR').includes('chat - vinicius ferreira');
+    const formatLastContact = ultimoContato => {
+        if (!ultimoContato) return '<span class="text-muted">Sem contato registrado</span><div class="uso-contato-pendente-label">Ainda não contatado por Vinicius</div>';
+        const resumo = contactSummary(ultimoContato);
         const dataFormatada = new Intl.DateTimeFormat('pt-BR', {dateStyle:'short', timeStyle:'short'}).format(ultimoContato.date);
-        return `${esc(dataFormatada)}${resumo ? `<div class="small text-muted">${esc(resumo)}</div>` : ''}`;
+        const alertaContato = contactedByVinicius(ultimoContato)
+            ? ''
+            : '<div class="uso-contato-pendente-label">Ainda não contatado por Vinicius</div>';
+        return `${esc(dataFormatada)}${resumo ? `<div class="small text-muted">${esc(resumo)}</div>` : ''}${alertaContato}`;
+    };
+    const situacaoCliente = cliente => {
+        const clienteMesa = contatosPorClienteAtual.get(String(cliente.id_cliente_api));
+        const detalhes = detalhesPorClienteAtual.get(String(cliente.id_cliente_api));
+        const ddu = detalhes?.DDU;
+        const possuiDdu = ddu !== null && ddu !== undefined && String(ddu).trim() !== '';
+        const dduBloqueado = possuiDdu && Number(ddu) === -1;
+        const continuidadeInterrompida = ['T', '1', 'TRUE', 'S', 'SIM'].includes(String(clienteMesa?.CONTINUIDADE_INTERROMPIDA ?? '').trim().toUpperCase());
+        const financeiroAtrasado = ['T', '1', 'TRUE', 'S', 'SIM'].includes(String(clienteMesa?.FINANCEIRO_ATRASO ?? '').trim().toUpperCase());
+        return {
+            sistemaBloqueado: possuiDdu ? dduBloqueado : continuidadeInterrompida,
+            dduBloqueado,
+            continuidadeInterrompida,
+            financeiroAtrasado
+        };
     };
     const accessCategory = date => {
         if (!date) return 'inativo';
@@ -320,8 +542,8 @@ require_once __DIR__ . '/header.php';
         const todayOrdinal = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
         const contactOrdinal = Date.UTC(contact.getFullYear(), contact.getMonth(), contact.getDate());
         const daysSinceContact = Math.floor((todayOrdinal - contactOrdinal) / 86400000);
-        if (daysSinceContact >= 0 && daysSinceContact <= 1) return 'verde';
-        if (daysSinceContact >= 2 && daysSinceContact <= 5) return 'laranja';
+        if (daysSinceContact === 0) return 'verde';
+        if (daysSinceContact >= 1 && daysSinceContact < 3) return 'laranja';
         return 'vermelho';
     };
     const contactRowLevel = date => ({
@@ -343,11 +565,19 @@ require_once __DIR__ . '/header.php';
                 : lastAccess(cliente.dados);
             contagens[accessCategory(data)]++;
         });
+        const situacaoContagens = {bloqueados:0, financeiro:0};
+        clientesUsoAtual.forEach(cliente => {
+            const situacao = situacaoCliente(cliente);
+            if (situacao.sistemaBloqueado) situacaoContagens.bloqueados++;
+            else if (situacao.financeiroAtrasado) situacaoContagens.financeiro++;
+        });
         const percentual = quantidade => total ? `${(quantidade * 100 / total).toLocaleString('pt-BR', {maximumFractionDigits:1})}%` : '0%';
         document.getElementById('uso-total-clientes').textContent = total.toLocaleString('pt-BR');
         document.getElementById('uso-clientes-recentes').textContent = contagens.recente.toLocaleString('pt-BR');
         document.getElementById('uso-clientes-atencao').textContent = contagens.atencao.toLocaleString('pt-BR');
         document.getElementById('uso-clientes-inativos').textContent = contagens.inativo.toLocaleString('pt-BR');
+        document.getElementById('uso-clientes-bloqueados').textContent = situacaoContagens.bloqueados.toLocaleString('pt-BR');
+        document.getElementById('uso-clientes-financeiro').textContent = situacaoContagens.financeiro.toLocaleString('pt-BR');
         document.getElementById('uso-percentual-recente').textContent = percentual(contagens.recente);
         document.getElementById('uso-percentual-atencao').textContent = percentual(contagens.atencao);
         document.getElementById('uso-percentual-inativo').textContent = percentual(contagens.inativo);
@@ -368,12 +598,15 @@ require_once __DIR__ . '/header.php';
             if (forcar) parametros.set('forcar', '1');
             if (somenteCache) parametros.set('somente_cache', '1');
             const url = `api_gestaopro_bridge.php?${parametros.toString()}`;
-            const response = await fetch(url, {headers:{'Accept':'application/json','X-Requested-With':'XMLHttpRequest'}});
+            const response = await fetch(url, {cache:'no-store', headers:{'Accept':'application/json','X-Requested-With':'XMLHttpRequest'}});
             const json = await response.json();
 
             let contatosPorCliente = new Map();
             try {
-                const responseMesa = await fetch('api_gestaopro_bridge.php?endpoint=mesa&usuario=53&secoes=clientes&somente_cache=1', {headers:{'Accept':'application/json','X-Requested-With':'XMLHttpRequest'}});
+                const parametrosMesa = new URLSearchParams({endpoint:'mesa', usuario:'53', secoes:'clientes'});
+                if (forcar) parametrosMesa.set('forcar', '1');
+                if (somenteCache) parametrosMesa.set('somente_cache', '1');
+                const responseMesa = await fetch(`api_gestaopro_bridge.php?${parametrosMesa.toString()}`, {cache:'no-store', headers:{'Accept':'application/json','X-Requested-With':'XMLHttpRequest'}});
                 const jsonMesa = await responseMesa.json();
                 if (responseMesa.ok && jsonMesa.sucesso) {
                     const clientesMesa = Array.isArray(jsonMesa.dados?.clientes) ? jsonMesa.dados.clientes : [];
@@ -389,14 +622,34 @@ require_once __DIR__ . '/header.php';
                 throw erro;
             }
             const clientes = [...(json.dados?.clientes || [])];
+            let detalhesPorCliente = new Map();
+            try {
+                const idsClientes = [...new Set(clientes
+                    .map(cliente => String(cliente.id_cliente_api || '').trim())
+                    .filter(id => /^\d+$/.test(id)))];
+                if (idsClientes.length) {
+                    const parametrosDetalhes = new URLSearchParams({endpoint:'cliente_detalhes_lote', ids:idsClientes.join(',')});
+                    if (forcar) parametrosDetalhes.set('forcar', '1');
+                    const responseDetalhes = await fetch(`api_gestaopro_bridge.php?${parametrosDetalhes.toString()}`, {cache:'no-store', headers:{'Accept':'application/json','X-Requested-With':'XMLHttpRequest'}});
+                    const jsonDetalhes = await responseDetalhes.json();
+                    if (responseDetalhes.ok && jsonDetalhes.sucesso && jsonDetalhes.dados && typeof jsonDetalhes.dados === 'object') {
+                        detalhesPorCliente = new Map(Object.entries(jsonDetalhes.dados));
+                    }
+                }
+            } catch (error) {
+                // Mantém a tabela funcional usando a situação da mesa se os detalhes não carregarem.
+            }
             clientesUsoAtual = clientes;
             contatosPorClienteAtual = contatosPorCliente;
+            detalhesPorClienteAtual = detalhesPorCliente;
 
             const montarLinhaCliente = (cliente, colunaContatoPrimeiro = false) => {
                 const ultimoAcesso = lastAccess(cliente.dados);
                 const clienteMesa = contatosPorCliente.get(String(cliente.id_cliente_api));
                 const ultimoContato = lastContact(clienteMesa);
-                const apiSerial = findSerial(cliente.dados);
+                const apiSerial = findSerial(cliente.dados)
+                    || detalhesPorClienteAtual.get(String(cliente.id_cliente_api))?.SERIAL
+                    || '';
                 const cadastrado = String(cliente.serial_cadastro || '').trim();
                 const serialApiNormalizado = normalizeSerial(apiSerial);
                 const serialCadastradoNormalizado = normalizeSerial(cadastrado);
@@ -414,30 +667,47 @@ require_once __DIR__ . '/header.php';
                         <button type="button" class="btn btn-sm btn-outline-primary btn-detalhes-uso" data-id-api="${esc(cliente.id_cliente_api)}" data-cliente="${esc(cliente.fantasia)}"><i class="bi bi-activity me-1"></i>Uso</button>
                     </div>`
                     : '<span class="text-muted">-</span>';
-                const dadosBasicos = `<td class="px-4 fw-semibold">${esc(cliente.fantasia)}</td>${colunaContatoPrimeiro
-                    ? `<td>${formatLastContact(ultimoContato)}</td><td>${esc(formatLastAccess(ultimoAcesso))}</td>`
-                    : `<td>${esc(formatLastAccess(ultimoAcesso))}</td><td>${formatLastContact(ultimoContato)}</td>`}`;
+                const faturamentoStatus = cliente.faturamento_status || 'Pendente';
+                const faturamentoClass = faturamentoStatus === 'Tudo configurado'
+                    ? 'uso-faturamento-ok'
+                    : (faturamentoStatus === 'Não emite' ? 'uso-faturamento-neutro' : 'uso-faturamento-pendente');
+                const faturamentoBadge = `<span class="uso-faturamento-badge ${faturamentoClass}">${esc(faturamentoStatus)}</span>`;
+                const classificacao = situacaoCliente(cliente);
+                const situacoes = [];
+                if (classificacao.dduBloqueado) situacoes.push({label:'Sistema bloqueado', className:'uso-situacao-bloqueado', icon:'bi-lock-fill'});
+                if (classificacao.continuidadeInterrompida) situacoes.push({label:'Continuidade interrompida', className:'uso-situacao-interrompida', icon:'bi-pause-circle-fill'});
+                if (classificacao.financeiroAtrasado) situacoes.push({label:'Financeiro atrasado', className:'uso-situacao-financeiro', icon:'bi-receipt'});
+                if (!situacoes.length) situacoes.push({label:'Normal', className:'uso-situacao-normal', icon:'bi-check-circle-fill'});
+                const situacaoBadge = `<div class="d-flex flex-wrap gap-1">${situacoes.map(situacao => `<span class="uso-situacao-badge ${situacao.className}"><i class="bi ${situacao.icon}"></i>${esc(situacao.label)}</span>`).join('')}</div>`;
+                const dadosBasicos = colunaContatoPrimeiro
+                    ? `<td class="px-4 fw-semibold">${esc(cliente.fantasia)}</td><td>${formatLastContact(ultimoContato)}</td><td>${faturamentoBadge}</td><td>${situacaoBadge}</td>`
+                    : `<td class="px-4 fw-semibold">${esc(cliente.fantasia)}</td><td>${esc(formatLastAccess(ultimoAcesso))}</td><td>${faturamentoBadge}</td><td>${situacaoBadge}</td>`;
                 const rowClass = colunaContatoPrimeiro
-                    ? contactRowLevel(ultimoContato?.date)
+                    ? `${contactRowLevel(ultimoContato?.date)}${contactedByVinicius(ultimoContato) ? '' : ' uso-contato-pendente'}`
                     : accessRowLevel(ultimoAcesso);
                 return `<tr class="${rowClass}">${dadosBasicos}<td>${esc(cliente.id_cliente_api)}</td><td><code>${esc(cadastrado || '-')}</code></td><td>${esc(confere)}${apiSerial ? `<div class="small text-muted"><code>${esc(apiSerial)}</code></div>` : ''}</td><td>${botaoUso}</td></tr>`;
             };
 
-            const clientesPorAcesso = [...clientes].sort((a, b) => {
+            const clientesRegulares = clientes.filter(cliente => !situacaoCliente(cliente).continuidadeInterrompida);
+            const clientesContinuidade = clientes.filter(cliente => situacaoCliente(cliente).continuidadeInterrompida);
+            const ordenarPorContato = (a, b) => {
+                const contatoA = lastContact(contatosPorCliente.get(String(a.id_cliente_api)))?.date?.getTime() ?? Number.NEGATIVE_INFINITY;
+                const contatoB = lastContact(contatosPorCliente.get(String(b.id_cliente_api)))?.date?.getTime() ?? Number.NEGATIVE_INFINITY;
+                return contatoA - contatoB || String(a.fantasia || '').localeCompare(String(b.fantasia || ''), 'pt-BR');
+            };
+            const clientesPorAcesso = [...clientesRegulares].sort((a, b) => {
                 const acessoA = lastAccess(a.dados)?.getTime() ?? Number.NEGATIVE_INFINITY;
                 const acessoB = lastAccess(b.dados)?.getTime() ?? Number.NEGATIVE_INFINITY;
                 return acessoA - acessoB || String(a.fantasia || '').localeCompare(String(b.fantasia || ''), 'pt-BR');
             });
-            const clientesPorContato = [...clientes].sort((a, b) => {
-                const contatoA = lastContact(contatosPorCliente.get(String(a.id_cliente_api)))?.date?.getTime() ?? Number.NEGATIVE_INFINITY;
-                const contatoB = lastContact(contatosPorCliente.get(String(b.id_cliente_api)))?.date?.getTime() ?? Number.NEGATIVE_INFINITY;
-                return contatoA - contatoB || String(a.fantasia || '').localeCompare(String(b.fantasia || ''), 'pt-BR');
-            });
+            const clientesPorContato = [...clientesRegulares].sort(ordenarPorContato);
+            const clientesPorContinuidade = clientesContinuidade.sort(ordenarPorContato);
 
             acessosAtualizados.clear();
             atualizarDashboardUso();
-            tbodyAcesso.innerHTML = clientesPorAcesso.map(cliente => montarLinhaCliente(cliente, false)).join('') || '<tr><td colspan="7" class="text-center py-4 text-muted">Nenhum cliente tem ID Cliente API cadastrado.</td></tr>';
-            tbodyContato.innerHTML = clientesPorContato.map(cliente => montarLinhaCliente(cliente, true)).join('') || '<tr><td colspan="7" class="text-center py-4 text-muted">Nenhum cliente tem ID Cliente API cadastrado.</td></tr>';
+            tbodyAcesso.innerHTML = clientesPorAcesso.map(cliente => montarLinhaCliente(cliente, false)).join('') || '<tr><td colspan="8" class="text-center py-4 text-muted">Nenhum cliente tem ID Cliente API cadastrado.</td></tr>';
+            tbodyContato.innerHTML = clientesPorContato.map(cliente => montarLinhaCliente(cliente, true)).join('') || '<tr><td colspan="8" class="text-center py-4 text-muted">Nenhum cliente tem ID Cliente API cadastrado.</td></tr>';
+            tbodyContinuidade.innerHTML = clientesPorContinuidade.map(cliente => montarLinhaCliente(cliente, true)).join('') || '<tr><td colspan="8" class="text-center py-4 text-muted">Nenhum cliente com continuidade interrompida.</td></tr>';
             
             const geradoEmTexto = json.gerado_em || 'agora';
             status.textContent = `Período: 30 dias · Atualizado em ${geradoEmTexto} · Origem: ${json.origem === 'cache' ? 'cache salvo' : 'API'}`;
@@ -451,15 +721,18 @@ require_once __DIR__ . '/header.php';
                 badgeOrigem.style.background = json.origem === 'cache' ? 'var(--success-light)' : 'var(--primary-light)';
                 badgeOrigem.style.color = json.origem === 'cache' ? 'var(--success)' : 'var(--primary)';
             }
+            if (document.getElementById('aba-acompanhamento').classList.contains('active')) carregarAcompanhamentos();
         } catch (error) {
             if (somenteCache && error.status === 404) {
                 status.textContent = 'Ainda não há uma consulta salva. Clique em Atualizar para buscar os dados.';
-                tbodyAcesso.innerHTML = '<tr><td colspan="7" class="text-center py-4 text-muted">Nenhum resultado em cache.</td></tr>';
-                tbodyContato.innerHTML = '<tr><td colspan="7" class="text-center py-4 text-muted">Nenhum resultado em cache.</td></tr>';
+                tbodyAcesso.innerHTML = '<tr><td colspan="8" class="text-center py-4 text-muted">Nenhum resultado em cache.</td></tr>';
+                tbodyContato.innerHTML = '<tr><td colspan="8" class="text-center py-4 text-muted">Nenhum resultado em cache.</td></tr>';
+                tbodyContinuidade.innerHTML = '<tr><td colspan="8" class="text-center py-4 text-muted">Nenhum resultado em cache.</td></tr>';
             } else {
                 status.textContent = error.message;
-                tbodyAcesso.innerHTML = '<tr><td colspan="7" class="text-center py-4 text-danger">Falha ao carregar os dados de uso.</td></tr>';
-                tbodyContato.innerHTML = '<tr><td colspan="7" class="text-center py-4 text-danger">Falha ao carregar os dados de uso.</td></tr>';
+                tbodyAcesso.innerHTML = '<tr><td colspan="8" class="text-center py-4 text-danger">Falha ao carregar os dados de uso.</td></tr>';
+                tbodyContato.innerHTML = '<tr><td colspan="8" class="text-center py-4 text-danger">Falha ao carregar os dados de uso.</td></tr>';
+                tbodyContinuidade.innerHTML = '<tr><td colspan="8" class="text-center py-4 text-danger">Falha ao carregar os dados de uso.</td></tr>';
             }
             clientesUsoAtual = [];
             acessosAtualizados.clear();
@@ -470,7 +743,7 @@ require_once __DIR__ . '/header.php';
         }
     }
     btn.addEventListener('click', () => carregar(true, false));
-    [tbodyAcesso, tbodyContato].forEach(tbody => tbody.addEventListener('click', async event => {
+    [tbodyAcesso, tbodyContato, tbodyContinuidade].forEach(tbody => tbody.addEventListener('click', async event => {
         const button = event.target.closest('.btn-detalhes-uso');
         if (!button) return;
         const modalEl = document.getElementById('modalDetalhesUso');
@@ -496,6 +769,7 @@ require_once __DIR__ . '/header.php';
             acessosAtualizados.set(String(button.dataset.idApi), latest);
             atualizarDashboardUso();
             const utilizationRecord = data.utilizacao_mesa && typeof data.utilizacao_mesa === 'object' ? data.utilizacao_mesa : {};
+            const clienteDetalhes = detalhesPorClienteAtual.get(String(button.dataset.idApi)) || {};
             const formatLastUse = value => {
                 if (value === null || value === undefined || value === '') return '-';
                 const text = String(value).trim();
@@ -520,6 +794,82 @@ require_once __DIR__ . '/header.php';
                     : {dateStyle:'short'};
                 return new Intl.DateTimeFormat('pt-BR', options).format(date);
             };
+            const registrosDiarios = Array.isArray(data.diario) ? data.diario : [];
+            const parseDia = value => {
+                const match = String(value ?? '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+                if (!match) return null;
+                const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+                return date.getFullYear() === Number(match[1]) && date.getMonth() === Number(match[2]) - 1 && date.getDate() === Number(match[3])
+                    ? date
+                    : null;
+            };
+            const chaveDia = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+            const diarioPorDia = new Map();
+            registrosDiarios.forEach(registro => {
+                const date = parseDia(registro.DIA ?? registro.dia);
+                if (!date) return;
+                diarioPorDia.set(chaveDia(date), {
+                    pageviews: Math.max(0, Number(registro.PAGEVIEWS ?? registro.pageviews) || 0),
+                    usuarios: Math.max(0, Number(registro.USUARIOS ?? registro.usuarios) || 0)
+                });
+            });
+            const hoje = new Date();
+            hoje.setHours(0, 0, 0, 0);
+            const diasTendencia = Array.from({length:14}, (_, index) => {
+                const date = new Date(hoje);
+                date.setDate(hoje.getDate() - 14 + index);
+                const valores = diarioPorDia.get(chaveDia(date)) || {};
+                return {date, pageviews:valores.pageviews || 0, usuarios:valores.usuarios || 0};
+            });
+            const formatarValorTendencia = (key, value) => key === 'pageviews'
+                ? Math.round(value).toLocaleString('pt-BR')
+                : `${value.toLocaleString('pt-BR', {maximumFractionDigits:1})}/dia`;
+            const renderTendencia = (key, label) => {
+                const anteriores = diasTendencia.slice(0, 7);
+                const recentes = diasTendencia.slice(7);
+                const totalAnterior = anteriores.reduce((total, dia) => total + dia[key], 0);
+                const totalRecente = recentes.reduce((total, dia) => total + dia[key], 0);
+                const valorAnterior = key === 'usuarios' ? totalAnterior / 7 : totalAnterior;
+                const valorRecente = key === 'usuarios' ? totalRecente / 7 : totalRecente;
+                const delta = valorAnterior > 0 ? ((valorRecente - valorAnterior) / valorAnterior) * 100 : null;
+                const deltaLabel = delta === null
+                    ? (valorRecente > 0 ? 'Novo uso' : '0%')
+                    : `${delta > 0 ? '+' : ''}${delta.toLocaleString('pt-BR', {maximumFractionDigits:0})}%`;
+                const deltaClass = delta === null ? (valorRecente > 0 ? 'is-up' : '') : (delta > 0 ? 'is-up' : (delta < 0 ? 'is-down' : ''));
+                const comparacao = valorAnterior === 0
+                    ? (valorRecente > 0 ? 'sem atividade no período anterior' : 'sem atividade nos períodos')
+                    : `vs. ${formatarValorTendencia(key, valorAnterior)} no período anterior`;
+                const maximo = Math.max(0, ...diasTendencia.map(dia => dia[key]));
+                const barras = diasTendencia.map((dia, index) => {
+                    const valor = dia[key];
+                    const altura = maximo > 0 && valor > 0 ? Math.max(4, valor / maximo * 100) : 0;
+                    const dataLabel = new Intl.DateTimeFormat('pt-BR', {dateStyle:'medium'}).format(dia.date);
+                    const periodo = index < 7 ? 'período anterior' : 'período recente';
+                    const aria = `${dataLabel}, ${periodo}: ${formatarValorTendencia(key, valor)}`;
+                    return `<span class="gp-usage-trend-day${index >= 7 ? ' is-current' : ''}" title="${safe(aria)}"><span class="gp-usage-trend-track"><i class="gp-usage-trend-bar" style="height:${altura}%"></i></span><small>${dia.date.getDate()}</small></span>`;
+                }).join('');
+                const inicio = new Intl.DateTimeFormat('pt-BR', {dateStyle:'short'}).format(diasTendencia[0].date);
+                const fim = new Intl.DateTimeFormat('pt-BR', {dateStyle:'short'}).format(diasTendencia[13].date);
+                return `<div class="gp-usage-trend-metric"><div class="gp-usage-trend-heading"><div><span class="gp-usage-trend-name">${safe(label)}</span><strong class="gp-usage-trend-total">${formatarValorTendencia(key, valorRecente)} nos últimos 7 dias completos</strong></div><span class="gp-usage-trend-change ${deltaClass}">${deltaLabel}<small>${safe(comparacao)}</small></span></div><div class="gp-usage-trend-bars" role="img" aria-label="${safe(`${label} por dia, de ${inicio} a ${fim}`)}">${barras}</div></div>`;
+            };
+            const trendPanel = `<section class="gp-usage-panel" aria-label="Tendência de uso"><div class="gp-usage-panel-head"><span class="gp-usage-panel-icon"><i class="bi bi-graph-up"></i></span><h6 class="gp-usage-panel-title">Tendência de uso</h6></div>${diarioPorDia.size
+                ? `<div class="gp-usage-trend">${renderTendencia('pageviews', 'Pageviews')}${renderTendencia('usuarios', 'Usuários ativos por dia')}<div class="gp-usage-trend-legend"><span><i></i>7 dias anteriores</span><span><i class="is-current"></i>Últimos 7 dias completos</span></div></div>`
+                : '<p class="small text-muted mb-0">Histórico diário indisponível nesta consulta.</p>'}</section>`;
+            const ambiente = [
+                ['Versão', clienteDetalhes.VERSAO],
+                ['Servidor', clienteDetalhes.SERVIDOR],
+                ['Plano', clienteDetalhes.PLANO],
+                ['Licenças GestãoPro', clienteDetalhes.NUMLIC_GPT ?? clienteDetalhes.NUMLIC],
+                ['Início da implantação', clienteDetalhes.DATA_INICIO],
+                ['Última atualização', clienteDetalhes.DATA_ATUALIZACAO],
+                ['Último treinamento', clienteDetalhes.ULTIMO_TREINAMENTO]
+            ].filter(([, value]) => value !== null && value !== undefined && String(value).trim() !== '');
+            const ambientePanel = ambiente.length
+                ? `<section class="gp-usage-panel"><div class="gp-usage-panel-head"><span class="gp-usage-panel-icon"><i class="bi bi-pc-display"></i></span><h6 class="gp-usage-panel-title">Ambiente e implantação</h6></div><div class="gp-usage-metrics">${ambiente.map(([label, value]) => {
+                    const formatado = /^(Início da implantação|Última atualização|Último treinamento)$/.test(label) ? formatLastUse(value) : value;
+                    return `<article class="gp-usage-card"><span class="gp-usage-card-copy"><small class="gp-usage-card-label">${safe(label)}</small><strong class="gp-usage-card-value">${safe(formatado)}</strong></span></article>`;
+                }).join('')}</div></section>`
+                : '';
             const formatMonthCount = value => {
                 if (value === null || value === undefined || value === '') return '-';
                 const text = String(value).trim();
@@ -549,7 +899,7 @@ require_once __DIR__ . '/header.php';
             const detailSections = `${moduleRows?`<section class="gp-usage-panel"><div class="gp-usage-panel-head"><span class="gp-usage-panel-icon"><i class="bi bi-grid-3x3-gap"></i></span><h6 class="gp-usage-panel-title">Uso por m\u00f3dulo</h6></div><div class="gp-usage-table-wrap"><table class="table gp-usage-table"><thead><tr><th>M\u00f3dulo</th><th>Pageviews</th><th>\u00daltimo acesso</th></tr></thead><tbody>${moduleRows}</tbody></table></div></section>`:''}${userRows?`<section class="gp-usage-panel"><div class="gp-usage-panel-head"><span class="gp-usage-panel-icon"><i class="bi bi-people"></i></span><h6 class="gp-usage-panel-title">Usu\u00e1rios</h6></div><div class="gp-usage-table-wrap"><table class="table gp-usage-table"><thead><tr><th>Usu\u00e1rio</th><th>Pageviews</th><th>Logins</th><th>\u00daltimo acesso</th></tr></thead><tbody>${userRows}</tbody></table></div></section>`:''}`;
             body.innerHTML = `<div class="gp-usage-toolbar"><div><span class="gp-usage-section-kicker">Resumo do cliente</span><h6 class="gp-usage-section-title">Atividade e utiliza\u00e7\u00e3o</h6></div><span class="gp-usage-period"><i class="bi bi-calendar3"></i> \u00daltimos 30 dias</span></div>
                 <div class="gp-usage-kpis">${cards.map(([label,value,icon])=>`<article class="gp-usage-card"><span class="gp-usage-card-icon"><i class="bi ${icon}"></i></span><span class="gp-usage-card-copy"><small class="gp-usage-card-label">${label}</small><strong class="gp-usage-card-value">${safe(value)}</strong></span></article>`).join('')}</div>
-                ${lastUsage}${monthUsage}${detailSections}
+                ${trendPanel}${ambientePanel}${lastUsage}${monthUsage}${detailSections}
                 <details class="gp-usage-raw"><summary><i class="bi bi-braces me-1"></i> Ver resposta completa da API</summary><pre>${esc(JSON.stringify(data,null,2))}</pre></details>`;
         } catch (error) {
             body.innerHTML = `<div class="gp-usage-state is-error"><span class="gp-usage-state-icon"><i class="bi bi-exclamation-triangle"></i></span><strong>N\u00e3o foi poss\u00edvel carregar o uso</strong><span>${esc(error.message || 'Tente novamente em instantes.')}</span></div>`;

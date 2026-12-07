@@ -2197,7 +2197,6 @@ include 'header.php';
                             <th class="col-recursos">Recursos utilizados</th>
                             <th class="col-mini text-center" title="Performance de Realização (Ativos)">Taxa Histórica</th>
                             <th class="col-mini text-center" title="Score Geral de Treinamento Efetivo">Score Geral</th>
-                            <th class="col-mini text-center">Link Chamados</th>
                             <th class="col-mini">Serv.</th>
                             <th>Contato</th>
                             <th>Tema</th>
@@ -2327,24 +2326,6 @@ include 'header.php';
                                         <div class="fw-bold score-geral <?= $scoreColor ?>"><?= htmlspecialchars($scoreGeral) ?></div>
                                     </td>
 
-                                    <td class="text-center col-mini">
-                                        <?php
-                                        $link_chamados_tr = !empty($t['id_cliente_api'])
-                                            ? 'https://interno.gestaopro.srv.br/?cliente=' . rawurlencode((string)$t['id_cliente_api']) . '&aba=chamados'
-                                            : '';
-                                        ?>
-                                        <?php if (!empty($link_chamados_tr)): ?>
-                                            <a href="<?= htmlspecialchars($link_chamados_tr) ?>" target="_blank"
-                                               class="btn btn-sm btn-outline-success fw-bold"
-                                               title="Abrir Link Chamados"
-                                               style="font-size: 0.75rem; white-space: nowrap;">
-                                                <i class="bi bi-headset me-1"></i> Chamados
-                                            </a>
-                                        <?php else: ?>
-                                            <span class="text-muted small">---</span>
-                                        <?php endif; ?>
-                                    </td>
-
                                     <td class="fw-bold">
                                         <div class="small"><?= htmlspecialchars($t['servidor'] ?: '---') ?></div>
                                     </td>
@@ -2360,23 +2341,14 @@ include 'header.php';
                                     </td>
 
                                     <td class="text-end pe-3 col-mini">
-                                        <?php $id_tr = (int) $t['id_treinamento']; ?>
+                                        <?php
+                                        $id_tr = (int) $t['id_treinamento'];
+                                        $id_agenda_api = (int) ($t['gestaopro_agenda_id'] ?? 0);
+                                        $link_treinamento_gestaopro = $id_agenda_api > 0
+                                            ? 'https://interno.gestaopro.srv.br/?eventoId=' . rawurlencode((string) $id_agenda_api)
+                                            : '';
+                                        ?>
                                         <div class="d-flex justify-content-end gap-1 flex-nowrap">
-                                            <?php
-                                            $id_agenda_api = (int) ($t['gestaopro_agenda_id'] ?? 0);
-                                            $link_treinamento_gestaopro = $id_agenda_api > 0
-                                                ? 'https://interno.gestaopro.srv.br/?eventoId=' . rawurlencode((string) $id_agenda_api)
-                                                : '';
-                                            ?>
-                                            <?php if ($link_treinamento_gestaopro !== ''): ?>
-                                                <a href="<?= htmlspecialchars($link_treinamento_gestaopro, ENT_QUOTES, 'UTF-8') ?>"
-                                                   target="_blank" rel="noopener noreferrer"
-                                                   class="btn btn-sm btn-outline-primary"
-                                                   data-bs-toggle="tooltip" data-bs-title="Abrir treinamento no GestãoPRO"
-                                                   aria-label="Abrir treinamento no GestãoPRO">
-                                                    <i class="bi bi-box-arrow-up-right"></i> API
-                                                </a>
-                                            <?php endif; ?>
                                             <button type="button" class="btn btn-sm btn-outline-success"
                                                 onclick="abrirModalFaturamentoTreinamento(this)"
                                                 data-bs-toggle="tooltip" data-bs-title="Configurar Faturamento"
@@ -2422,7 +2394,7 @@ include 'header.php';
                                             $dias_semana_wp = ['1' => 'Segunda-Feira', '2' => 'Terça-Feira', '3' => 'Quarta-Feira', '4' => 'Quinta-Feira', '5' => 'Sexta-Feira', '6' => 'Sábado', '7' => 'Domingo'];
                                             $data_f = $dt_treino->format('d/m') . ' ' . ($dias_semana_wp[$dt_treino->format('N')] ?? '');
                                             $dt_treino_fim = clone $dt_treino;
-                                            $dt_treino_fim->modify('+1 hour');
+                                            $dt_treino_fim->modify('+50 minutes');
                                             $hora_inicio = $dt_treino->format('H:i');
                                             $hora_fim = $dt_treino_fim->format('H:i');
                                             $tema_f = mb_strtoupper(trim((string) ($t['tema'] ?? '')));

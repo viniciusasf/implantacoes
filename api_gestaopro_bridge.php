@@ -25,7 +25,7 @@ define('GP_LOGIN',     appRequiredConfig('gestaopro', 'login'));
 define('GP_SENHA',     appRequiredConfig('gestaopro', 'password'));
 define('GP_CACHE_TTL', 300); // 5 minutos
 
-$ENDPOINTS_VALIDOS = ['implantacoes', 'chamados', 'chamados_cliente', 'acompanhamentos_cliente', 'uso', 'mesa', 'cliente_detalhes'];
+$ENDPOINTS_VALIDOS = ['implantacoes', 'chamados', 'chamados_cliente', 'acompanhamentos_cliente', 'acompanhamentos_cliente_lote', 'uso', 'mesa', 'cliente_detalhes', 'cliente_detalhes_lote'];
 $endpoint = $_GET['endpoint'] ?? 'implantacoes';
 $base_endpoint = explode('/', explode('?', $endpoint)[0])[0];
 
@@ -448,6 +448,71 @@ function buscarEndpoint(string $path, string $cookieStr): ?array {
 }
 
 /** Busca várias páginas em paralelo para manter a atualização dentro do tempo do PHP. */
+if ($base_endpoint === 'cliente_detalhes_lote') {
+    $ids = array_values(array_unique(array_filter(
+        array_map('trim', explode(',', (string) ($_GET['ids'] ?? ''))),
+        static fn(string $id): bool => $id !== '' && ctype_digit($id)
+    )));
+    if (!$ids) {
+        http_response_code(400);
+        echo json_encode(['sucesso' => false, 'erro' => 'Informe pelo menos um ID de cliente válido.'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    $forcarDetalhes = !empty($_GET['forcar']);
+    $detalhesPorId = [];
+    $cacheExpiradoPorId = [];
+    $pathsPendentes = [];
+    $resumirDetalhes = static function (array $detalhes): array {
+        $camposPermitidos = ['DDU', 'SERIAL', 'VERSAO', 'SERVIDOR', 'PLANO', 'NUMLIC', 'NUMLIC_GPT', 'DATA_ATUALIZACAO', 'DATA_INICIO', 'ULTIMO_TREINAMENTO'];
+        return array_intersect_key($detalhes, array_flip($camposPermitidos));
+    };
+    foreach ($ids as $idClienteApi) {
+        $cacheDetalhes = __DIR__ . '/logs/gp_cache_detalhes_cliente_' . $idClienteApi . '.json';
+        $detalhesCache = !$forcarDetalhes ? lerCache($cacheDetalhes) : null;
+        if ($detalhesCache !== null) {
+            $detalhesPorId[$idClienteApi] = $resumirDetalhes($detalhesCache);
+            continue;
+        }
+
+        $cacheExpiradoPorId[$idClienteApi] = lerCache($cacheDetalhes, true);
+        $pathsPendentes[$idClienteApi] = '/api/clientes/' . rawurlencode($idClienteApi) . '/detalhes';
+    }
+
+    $origemDetalhes = 'cache';
+    if ($pathsPendentes) {
+        $cookieDetalhes = fazerLogin();
+        if ($cookieDetalhes) {
+            $origemDetalhes = 'api';
+            foreach (array_chunk(array_keys($pathsPendentes), 40) as $idsLote) {
+                $pathsLote = array_intersect_key($pathsPendentes, array_flip($idsLote));
+                $respostas = buscarEndpointsEmLote($pathsLote, $cookieDetalhes);
+                foreach ($idsLote as $idClienteApi) {
+                    $detalhesCliente = $respostas[$idClienteApi] ?? null;
+                    if (is_array($detalhesCliente)) {
+                        salvarCache(__DIR__ . '/logs/gp_cache_detalhes_cliente_' . $idClienteApi . '.json', $detalhesCliente);
+                        $detalhesPorId[$idClienteApi] = $resumirDetalhes($detalhesCliente);
+                    } elseif (is_array($cacheExpiradoPorId[$idClienteApi])) {
+                        $detalhesPorId[$idClienteApi] = $resumirDetalhes($cacheExpiradoPorId[$idClienteApi]);
+                    }
+                }
+            }
+        } else {
+            foreach ($cacheExpiradoPorId as $idClienteApi => $detalhesCache) {
+                if (is_array($detalhesCache)) $detalhesPorId[$idClienteApi] = $resumirDetalhes($detalhesCache);
+            }
+        }
+    }
+
+    echo json_encode([
+        'sucesso' => true,
+        'origem' => $origemDetalhes,
+        'gerado_em' => date('d/m/Y H:i:s'),
+        'dados' => $detalhesPorId,
+    ], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
 if ($base_endpoint === 'cliente_detalhes') {
     $idClienteApi = trim((string) ($_GET['id_cliente_api'] ?? ''));
     if ($idClienteApi === '' || !ctype_digit($idClienteApi)) {
@@ -518,6 +583,57 @@ function buscarEndpointsEmLote(array $paths, string $cookieStr): array {
 
 // ── Fluxo principal ───────────────────────────────────────────────────────────
 try {
+    if ($base_endpoint === 'acompanhamentos_cliente_lote') {
+        $idsInformados = array_filter(array_map('trim', explode(',', (string) ($_GET['ids'] ?? ''))));
+        $idsClientes = array_values(array_unique(array_filter($idsInformados, static fn($id) => ctype_digit($id) && (int) $id > 0)));
+        if (!$idsClientes || count($idsClientes) > 500) {
+            http_response_code(400);
+            echo json_encode(['sucesso' => false, 'erro' => 'Informe de 1 a 500 IDs de clientes válidos.'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        $forcar = !empty($_GET['forcar']);
+        $somenteCache = !empty($_GET['somente_cache']);
+        $dadosPorId = [];
+        $arquivosCache = [];
+        $pathsPendentes = [];
+        foreach ($idsClientes as $idClienteApi) {
+            $arquivo = __DIR__ . '/logs/gp_cache_acompanhamentos_cliente_' . $idClienteApi . '.json';
+            $arquivosCache[$idClienteApi] = $arquivo;
+            $cache = !$forcar ? lerCache($arquivo, $somenteCache) : null;
+            if ($cache !== null) {
+                $dadosPorId[$idClienteApi] = $cache;
+            } elseif (!$somenteCache) {
+                $pathsPendentes[$idClienteApi] = '/api/clientes/' . rawurlencode($idClienteApi) . '/acompanhamentos';
+            }
+        }
+
+        if ($pathsPendentes) {
+            $cookie = fazerLogin();
+            if ($cookie) {
+                foreach (array_chunk($pathsPendentes, 40, true) as $lote) {
+                    $respostas = buscarEndpointsEmLote($lote, $cookie);
+                    foreach ($lote as $idClienteApi => $_path) {
+                        $dados = $respostas[$idClienteApi] ?? null;
+                        if (is_array($dados)) {
+                            salvarCache($arquivosCache[$idClienteApi], $dados);
+                            $dadosPorId[$idClienteApi] = $dados;
+                        }
+                    }
+                }
+            }
+        }
+
+        echo json_encode([
+            'sucesso' => true,
+            'origem' => $pathsPendentes && count($dadosPorId) > 0 ? 'api' : 'cache',
+            'gerado_em' => date('d/m/Y H:i:s'),
+            'dados' => $dadosPorId,
+            'ids_sem_dados' => array_values(array_diff($idsClientes, array_keys($dadosPorId))),
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
     if ($base_endpoint === 'acompanhamentos_cliente') {
         $idClienteApi = trim((string) ($_GET['id_cliente_api'] ?? ''));
         if ($idClienteApi === '' || !ctype_digit($idClienteApi) || (int) $idClienteApi < 1) {
@@ -837,7 +953,44 @@ try {
         if ($usoCached !== null && empty($usoCached['__mesa_utilizacao_enriquecido'])) {
             $usoCached = null;
         }
+        $calcularFaturamento = static function (array $cliente): string {
+            $nf = (string) ($cliente['emitir_nf'] ?? '');
+            $boleto = (string) ($cliente['emitir_boleto'] ?? '');
+            $tef = (string) ($cliente['usar_tef'] ?? '');
+            $temConfiguracao = $nf === 'Sim' || $boleto === 'Sim' || $tef === 'Sim';
+            $informacoesCompletas = in_array($nf, ['Sim', 'Não'], true)
+                && in_array($boleto, ['Sim', 'Não'], true)
+                && in_array($tef, ['Sim', 'Não'], true);
+            $configurado = $temConfiguracao
+                && $informacoesCompletas
+                && ($nf !== 'Sim' || ($cliente['configurado'] ?? '') === 'Sim')
+                && ($nf !== 'Sim' || !empty($cliente['tipo_nf']))
+                && ($boleto !== 'Sim' || ($cliente['boleto_configurado'] ?? '') === 'Sim')
+                && ($tef !== 'Sim' || ($cliente['tef_configurado'] ?? '') === 'Sim');
+            $semEmissao = !$temConfiguracao && $informacoesCompletas;
+
+            if ($configurado) return 'Tudo configurado';
+            if ($semEmissao) return 'Não emite';
+            return 'Pendente';
+        };
+        $enriquecerFaturamento = static function (array $payload) use ($pdo, $calcularFaturamento): array {
+            if (!isset($payload['clientes']) || !is_array($payload['clientes'])) return $payload;
+            $clientes = $pdo->query("SELECT id_cliente_api, emitir_nf, configurado, tipo_nf, emitir_boleto, boleto_configurado, usar_tef, tef_configurado FROM clientes WHERE id_cliente_api IS NOT NULL AND id_cliente_api <> ''")->fetchAll(PDO::FETCH_ASSOC);
+            $porId = [];
+            foreach ($clientes as $cliente) {
+                $porId[(string) $cliente['id_cliente_api']] = $cliente;
+            }
+            foreach ($payload['clientes'] as &$clienteUso) {
+                $idApi = (string) ($clienteUso['id_cliente_api'] ?? '');
+                $dadosCliente = $porId[$idApi] ?? [];
+                $clienteUso['faturamento_status'] = $calcularFaturamento($dadosCliente);
+            }
+            unset($clienteUso);
+            return $payload;
+        };
+
         if ($usoCached !== null) {
+            $usoCached = $enriquecerFaturamento($usoCached);
             $cacheImplantacoes = __DIR__ . '/logs/gp_cache_implantacoes.json';
             $statusCacheAtual = is_file($cacheImplantacoes) && (time() - filemtime($cacheImplantacoes)) <= GP_CACHE_TTL;
             $statusPorIdApi = obterMapaStatusImplantacao(null, false);
@@ -856,7 +1009,7 @@ try {
             echo json_encode(['sucesso' => false, 'erro' => 'Ainda não há uma consulta de uso em cache.'], JSON_UNESCAPED_UNICODE);
             exit;
         }
-        $clientesUso = $pdo->query("SELECT id_cliente, fantasia, id_cliente_api, serial FROM clientes WHERE UPPER(TRIM(status)) = 'EM ANDAMENTO' AND id_cliente_api IS NOT NULL AND id_cliente_api <> '' ORDER BY fantasia")->fetchAll(PDO::FETCH_ASSOC);
+        $clientesUso = $pdo->query("SELECT id_cliente, fantasia, id_cliente_api, serial, emitir_nf, configurado, tipo_nf, emitir_boleto, boleto_configurado, usar_tef, tef_configurado FROM clientes WHERE UPPER(TRIM(status)) = 'EM ANDAMENTO' AND id_cliente_api IS NOT NULL AND id_cliente_api <> '' ORDER BY fantasia")->fetchAll(PDO::FETCH_ASSOC);
         $cookieUso = fazerLogin();
         if (!$cookieUso) {
             http_response_code(401);
@@ -922,10 +1075,12 @@ try {
                 'fantasia' => $clienteUso['fantasia'],
                 'id_cliente_api' => $idApi,
                 'serial_cadastro' => $clienteUso['serial'],
+                'faturamento_status' => $calcularFaturamento($clienteUso),
                 'dados' => $dadosCliente,
             ];
         }
         $payloadUso = ['dias' => $dias, 'clientes' => $registrosUso, '__mesa_utilizacao_enriquecido' => true];
+        $payloadUso = $enriquecerFaturamento($payloadUso);
         $statusPorIdApi = obterMapaStatusImplantacao($cookieUso, $forcar);
         $payloadUsoFiltrado = filtrarImplantacoesEncerradas($payloadUso, $statusPorIdApi);
         salvarCache($usoCacheFile, $payloadUso);
@@ -975,6 +1130,7 @@ try {
         $queryMesa = http_build_query([
             'usuario' => $usuario,
             'secoes'  => implode(',', $secoesArray),
+            'forcar'  => $forcar ? 1 : 0,
         ]);
         $dadosMesa = buscarEndpoint('/api/mesa?' . $queryMesa, $cookieMesa);
 
