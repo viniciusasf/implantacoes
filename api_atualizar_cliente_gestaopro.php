@@ -35,6 +35,9 @@ $camposTexto = [
     'servidor' => ['servidor', 100],
     'serial' => ['serial', 100],
     'cnpj' => ['cnpj', 30],
+    'plano' => ['plano', 100],
+    'uf' => ['uf', 2],
+    'recursos' => ['recursos', 255],
 ];
 $atualizacoes = [];
 $valores = [];
@@ -49,6 +52,17 @@ foreach ($camposTexto as $chave => [$coluna, $limite]) {
 if (array_key_exists('num_licencas', $dados) && is_scalar($dados['num_licencas']) && preg_match('/^\d+$/', (string)$dados['num_licencas'])) {
     $atualizacoes[] = '`num_licencas` = ?';
     $valores[] = max(0, (int)$dados['num_licencas']);
+}
+
+if (array_key_exists('data_inicio', $dados) && is_scalar($dados['data_inicio'])) {
+    $dataInicio = trim((string) $dados['data_inicio']);
+    if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $dataInicio)) {
+        [$ano, $mes, $dia] = array_map('intval', explode('-', $dataInicio));
+        if (checkdate($mes, $dia, $ano)) {
+            $atualizacoes[] = '`data_inicio` = ?';
+            $valores[] = $dataInicio;
+        }
+    }
 }
 
 if (!$atualizacoes) {

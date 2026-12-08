@@ -33,6 +33,12 @@ while ($row_retorno = $stmt_retornos->fetch(PDO::FETCH_ASSOC)) {
 
 <!-- PAGE HEADER -->
 <div class="d-flex align-items-center justify-content-between mb-4">
+                        <li>
+                            <div class="form-check mb-1">
+                                <input class="form-check-input filtro-status-cb" type="checkbox" value="VALIDACAO" id="chk-status-validacao" checked>
+                                <label class="form-check-label w-100" for="chk-status-validacao" style="cursor:pointer;">Em validação</label>
+                            </div>
+                        </li>
     <div>
         <h1 class="mb-1" style="font-size:1.6rem;">
             <i class="bi bi-cloud-arrow-down-fill me-2" style="color:var(--primary)"></i>
@@ -388,12 +394,14 @@ const CHAMADOS_STATUS_FECHADOS = ['Resolvido','Encerrado','Cancelado'];
             'CLIENTE.OK':'badge-clienteok',
             'ENCERRADA':'badge-encerrada',
             'RISCO CANC':'badge-aguardando',
+            'VALIDACAO':'badge-andamento',
         };
         const cls = mapa[s] || 'badge-outros';
         let label = s.charAt(0)+s.slice(1).toLowerCase();
         if (s === 'AGUARD.CLI') label = 'Aguard. Cliente';
         if (s === 'CLIENTE.OK') label = 'Cliente OK';
         if (s === 'RISCO CANC') label = 'Risco Canc';
+        if (s === 'VALIDACAO') label = 'Em validação';
         return `<span class="badge-status ${cls}">${label}</span>`;
     }
 
@@ -579,7 +587,7 @@ const CHAMADOS_STATUS_FECHADOS = ['Resolvido','Encerrado','Cancelado'];
 
     // ── KPIs ───────────────────────────────────────────────────────────────────
     function atualizarKPIs(lista){
-        document.getElementById('kpi-andamento').textContent = lista.filter(r=>r.STATUS_IMPLANTACAO==='ANDAMENTO').length;
+        document.getElementById('kpi-andamento').textContent = lista.filter(r=>r.STATUS_IMPLANTACAO==='ANDAMENTO' || r.STATUS_IMPLANTACAO==='VALIDACAO').length;
         document.getElementById('kpi-clienteok').textContent = lista.filter(r=>r.STATUS_IMPLANTACAO==='CLIENTE.OK').length;
         document.getElementById('kpi-aguardando').textContent= lista.filter(r=>r.STATUS_IMPLANTACAO==='AGUARD.CLI' || r.STATUS_IMPLANTACAO==='RISCO CANC').length;
         document.getElementById('kpi-encerrado').textContent = todosRegistros.filter(r=>r.STATUS_IMPLANTACAO==='ENCERRADA' && (r.VENDEDOR2 === 'VINICIUS' || r.VENDEDOR === 'VINICIUS')).length;
@@ -917,29 +925,68 @@ const CHAMADOS_STATUS_FECHADOS = ['Resolvido','Encerrado','Cancelado'];
         const atualizarBtn = event.target.closest('.btn-atualizar-cliente-gp');
         if (atualizarBtn) {
             event.preventDefault();
-            let dados = {};
-            try { dados = JSON.parse(atualizarBtn.dataset.dados || '{}'); }
+            let dadosLista = {};
+            try { dadosLista = JSON.parse(atualizarBtn.dataset.dados || '{}'); }
             catch (error) { alert('Não foi possível ler os dados da API para atualização.'); return; }
             const idApi = (atualizarBtn.dataset.idClienteApi || '').trim();
-            if (!idApi || !confirm(`Atualizar o cadastro local de ${dados.fantasia || 'este cliente'} com os dados da API GestãoPro?`)) return;
+            if (!idApi || !confirm(`Atualizar o cadastro local de ${dadosLista.fantasia || 'este cliente'} com os dados mais recentes da API GestãoPro?`)) return;
 
             const textoOriginal = atualizarBtn.innerHTML;
             atualizarBtn.disabled = true;
-            atualizarBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Atualizando';
-            fetch('api_atualizar_cliente_gestaopro.php', {
-                method: 'POST',
-                headers: {'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest'},
-                body: JSON.stringify({id_cliente_api: idApi, dados})
-            }).then(async response => {
+            atualizarBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Consultando API';
+            try {
+                const parametros = new URLSearchParams({endpoint: 'cliente_atualizacao', id_cliente_api: idApi});
+                const respostaApi = await fetch(`api_gestaopro_bridge.php?${parametros.toString()}`, {
+                    headers: {'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest'},
+                    cache: 'no-store'
+                });
+                const resultadoApi = await respostaApi.json();
+                if (!respostaApi.ok || !resultadoApi.sucesso || !resultadoApi.dados) {
+                    throw new Error(resultadoApi.erro || 'Não foi possível atualizar os dados na API.');
+                }
+
+                const detalhes = resultadoApi.dados;
+                const implantacao = detalhes.implantacao || {};
+                const licencasResumo = implantacao.NUM_LICENCAS;
+                const fonteLicencas = implantacao.NUMLIC != null || implantacao.NUMLIC_GPT != null
+                    ? implantacao
+                    : detalhes;
+                const licencasNumericas = licencasResumo != null && licencasResumo !== ''
+                    ? Number(licencasResumo)
+                    : Number(fonteLicencas.NUMLIC ?? 0) + Number(fonteLicencas.NUMLIC_GPT ?? 0);
+                const enderecoPrincipal = Array.isArray(detalhes.enderecos)
+                    ? (detalhes.enderecos.find(endereco => /padr[aã]o/i.test(String(endereco.TIPO_END || ''))) || detalhes.enderecos[0])
+                    : null;
+                const dadosAtualizados = {
+                    fantasia: detalhes.FANTASIA || detalhes.RAZAOSOCIAL || '',
+                    vendedor: detalhes.VENDEDOR || detalhes.IMPLANTADOR || implantacao.VENDEDOR || '',
+                    servidor: detalhes.SERVIDOR || implantacao.SERVIDOR || '',
+                    num_licencas: Number.isFinite(licencasNumericas) && licencasNumericas >= 0
+                        ? Math.floor(licencasNumericas)
+                        : dadosLista.num_licencas,
+                    plano: detalhes.PLANO || implantacao.PLANO || '',
+                    serial: detalhes.SERIAL || implantacao.SERIAL || '',
+                    cnpj: detalhes.CNPJ || detalhes.CNPJ_CPF || implantacao.CNPJ || '',
+                    uf: detalhes.UF || detalhes.uf || enderecoPrincipal?.ESTADO || implantacao.UF || '',
+                    data_inicio: detalhes.DATA_INICIO || detalhes.DATACAD || implantacao.DATA_INICIO || '',
+                    recursos: detalhes.RECURSOS || implantacao.RECURSOS || ''
+                };
+
+                atualizarBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Salvando';
+                const response = await fetch('api_atualizar_cliente_gestaopro.php', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest'},
+                    body: JSON.stringify({id_cliente_api: idApi, dados: dadosAtualizados})
+                });
                 const resultado = await response.json();
                 if (!response.ok || !resultado.sucesso) throw new Error(resultado.erro || 'Falha ao atualizar o cadastro.');
                 alert(resultado.mensagem || 'Cadastro local atualizado com sucesso.');
                 window.location.reload();
-            }).catch(error => {
+            } catch (error) {
                 alert(error.message || 'Falha ao atualizar o cadastro local.');
                 atualizarBtn.disabled = false;
                 atualizarBtn.innerHTML = textoOriginal;
-            });
+            }
             return;
         }
 

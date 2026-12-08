@@ -25,7 +25,7 @@ define('GP_LOGIN',     appRequiredConfig('gestaopro', 'login'));
 define('GP_SENHA',     appRequiredConfig('gestaopro', 'password'));
 define('GP_CACHE_TTL', 300); // 5 minutos
 
-$ENDPOINTS_VALIDOS = ['implantacoes', 'chamados', 'chamados_cliente', 'acompanhamentos_cliente', 'acompanhamentos_cliente_lote', 'uso', 'mesa', 'cliente_detalhes', 'cliente_detalhes_lote', 'evento_comentarios_lote', 'treinamentos_cliente'];
+$ENDPOINTS_VALIDOS = ['implantacoes', 'chamados', 'chamados_cliente', 'acompanhamentos_cliente', 'acompanhamentos_cliente_lote', 'uso', 'mesa', 'cliente_detalhes', 'cliente_detalhes_lote', 'evento_comentarios_lote', 'treinamentos_cliente', 'cliente_atualizacao'];
 $endpoint = $_GET['endpoint'] ?? 'implantacoes';
 $base_endpoint = explode('/', explode('?', $endpoint)[0])[0];
 
@@ -579,6 +579,46 @@ function buscarEndpointsEmLote(array $paths, string $cookieStr): array {
     }
     curl_multi_close($multi);
     return $resultados;
+}
+
+if ($base_endpoint === 'cliente_atualizacao') {
+    $idClienteApi = trim((string) ($_GET['id_cliente_api'] ?? ''));
+    if ($idClienteApi === '' || !ctype_digit($idClienteApi) || (int) $idClienteApi < 1) {
+        http_response_code(400);
+        echo json_encode(['sucesso' => false, 'erro' => 'ID Cliente API inválido.'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    $cookieAtualizacao = fazerLogin();
+    if (!$cookieAtualizacao) {
+        http_response_code(401);
+        echo json_encode(['sucesso' => false, 'erro' => 'Falha na autenticação com a API GestãoPro.'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    $respostasAtualizacao = buscarEndpointsEmLote([
+        'detalhes' => '/api/clientes/' . rawurlencode($idClienteApi) . '/detalhes',
+        'implantacao' => '/api/clientes/implantacao/' . rawurlencode($idClienteApi),
+    ], $cookieAtualizacao);
+    $detalhesCliente = $respostasAtualizacao['detalhes'] ?? null;
+    if (!is_array($detalhesCliente)) {
+        http_response_code(502);
+        echo json_encode(['sucesso' => false, 'erro' => 'Não foi possível carregar os detalhes atualizados do cliente na API.'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    $detalhesCliente['implantacao'] = is_array($respostasAtualizacao['implantacao']['cliente'] ?? null)
+        ? $respostasAtualizacao['implantacao']['cliente']
+        : [];
+
+    echo json_encode([
+        'sucesso' => true,
+        'origem' => 'api',
+        'gerado_em' => date('d/m/Y H:i:s'),
+        'id_cliente_api' => $idClienteApi,
+        'dados' => $detalhesCliente,
+    ], JSON_UNESCAPED_UNICODE);
+    exit;
 }
 
 if ($base_endpoint === 'evento_comentarios_lote') {

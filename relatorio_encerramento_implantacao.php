@@ -77,6 +77,15 @@ function relatorioEncerramentoExtrairChamados($valor): array
     return $chamados;
 }
 
+function relatorioChamadoResolvido($status): bool
+{
+    $status = mb_strtolower(trim((string) $status), 'UTF-8');
+    return strpos($status, 'resol') !== false
+        || strpos($status, 'encerr') !== false
+        || strpos($status, 'conclu') !== false
+        || strpos($status, 'enviado atualiza') !== false;
+}
+
 $idCliente = filter_input(INPUT_GET, 'id_cliente', FILTER_VALIDATE_INT);
 if (!$idCliente || $idCliente < 1) {
     http_response_code(400);
@@ -300,6 +309,7 @@ if (!empty($cliente['id_cliente_api'])) {
                     'status_chamado' => $chamadoApi['CHAMADO_STATUS'] ?? $chamadoApi['STATUS_CHAMADO'] ?? $chamadoApi['STATUS'] ?? 'Sem status',
                     'tipo_acompanhamento' => $chamadoApi['TIPOACOMP'] ?? $chamadoApi['TIPO_ACOMPANHAMENTO'] ?? 'Sem assunto informado',
                     'descricao_problema' => $chamadoApi['DESCRICAO'] ?? $chamadoApi['DESCRICAO_PROBLEMA'] ?? '',
+                    'data_chamado' => $chamadoApi['DATA'] ?? $chamadoApi['DATA_ABERTURA'] ?? $chamadoApi['data_abertura'] ?? null,
                     'data_prev_retorno' => $chamadoApi['DATAREAL_RETORNO'] ?? $chamadoApi['DATA_PREV_RETORNO'] ?? null,
                     'responsavel' => $chamadoApi['RESPONSAVEL'] ?? null,
                     'data_importacao' => date('Y-m-d H:i:s', filemtime($arquivoCacheChamados)),
@@ -325,13 +335,25 @@ if (!empty($cliente['id_cliente_api'])) {
         }
     }
 }
+usort($chamados, static function (array $a, array $b): int {
+    $dataA = relatorioEncerramentoData($a['data_chamado'] ?? null)
+        ?? relatorioEncerramentoData($a['data_importacao'] ?? null);
+    $dataB = relatorioEncerramentoData($b['data_chamado'] ?? null)
+        ?? relatorioEncerramentoData($b['data_importacao'] ?? null);
+    $timestampA = $dataA ? $dataA->getTimestamp() : 0;
+    $timestampB = $dataB ? $dataB->getTimestamp() : 0;
+
+    return ($timestampB <=> $timestampA)
+        ?: ((int) ($b['id_chamado_api'] ?? 0) <=> (int) ($a['id_chamado_api'] ?? 0));
+});
+$chamadosExibidos = array_slice($chamados, 0, 4);
 $contagemChamados = ['total' => count($chamados), 'concluidos' => 0, 'pendentes' => 0, 'cancelados' => 0, 'outros' => 0];
 $tiposChamados = [];
 foreach ($chamados as $chamado) {
     $status = mb_strtolower(trim((string) $chamado['status_chamado']), 'UTF-8');
     if (strpos($status, 'cancel') !== false) {
         $contagemChamados['cancelados']++;
-    } elseif (strpos($status, 'resol') !== false || strpos($status, 'encerr') !== false || strpos($status, 'conclu') !== false) {
+    } elseif (relatorioChamadoResolvido($status)) {
         $contagemChamados['concluidos']++;
     } elseif (preg_match('/aguard|pendente|fila|desenvolv|suporte|teste|autoriz|cliente|enviado|atualiz|abert|andamento|atendimento|novo/u', $status)) {
         $contagemChamados['pendentes']++;
@@ -410,14 +432,17 @@ if ($idClienteApi !== '' && ctype_digit($idClienteApi)) {
     }
 }
 
+$licencasGestaoPro = array_key_exists('NUMLIC', $ambienteApi) || array_key_exists('NUMLIC_GPT', $ambienteApi)
+    ? (int) ($ambienteApi['NUMLIC'] ?? 0) + (int) ($ambienteApi['NUMLIC_GPT'] ?? 0)
+    : ($cliente['num_licencas'] ?? null);
 $ambienteCabecalho = [
     ['Versão', $ambienteApi['VERSAO'] ?? null],
     ['Servidor', $ambienteApi['SERVIDOR'] ?? ($cliente['servidor'] ?? null)],
     ['Plano', $ambienteApi['PLANO'] ?? ($cliente['plano'] ?? null)],
-    ['Licenças GestãoPRO', $ambienteApi['NUMLIC_GPT'] ?? ($ambienteApi['NUMLIC'] ?? ($cliente['num_licencas'] ?? null))],
+    ['Licenças GestãoPRO', $licencasGestaoPro],
     ['Início da implantação', $ambienteApi['DATA_INICIO'] ?? ($cliente['data_inicio'] ?? null)],
     ['Última atualização', $ambienteApi['DATA_ATUALIZACAO'] ?? null],
-    ['Último treinamento', $ambienteApi['ULTIMO_TREINAMENTO'] ?? ($treinamentos[0]['data_treinamento'] ?? null)],
+    ['Último treinamento', $treinamentos[0]['data_treinamento'] ?? ($ambienteApi['ULTIMO_TREINAMENTO'] ?? null)],
 ];
 $ultimasLabels = [
     'clientes' => 'Clientes', 'fornecedores' => 'Fornecedores', 'nfs' => 'Notas fiscais',
@@ -507,10 +532,9 @@ $dadosImportacaoChamados = $chamados[0]['data_importacao'] ?? null;
             </p>
         </div>
 
-        <dl class="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
+        <dl class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
             <div class="card rounded-xl p-4"><dt class="muted text-sm">Dias de implantacao</dt><dd class="text-3xl font-bold mt-1"><?= $diasImplantacao !== null ? (int) $diasImplantacao : '&mdash;' ?><?= $implantacaoAtiva ? '<span class="muted text-base font-normal"> ate hoje</span>' : '' ?></dd></div>
             <div class="card rounded-xl p-4"><dt class="muted text-sm">Sessões totais cadastradas</dt><dd class="text-3xl font-bold mt-1"><?= (int) $totalTreinamentosRegistrados ?></dd></div>
-            <div class="card rounded-xl p-4"><dt class="muted text-sm">Sessões no período</dt><dd class="text-3xl font-bold mt-1"><?= (int) $contagemTreinamentos['planejados'] ?></dd></div>
             <div class="card rounded-xl p-4"><dt class="muted text-sm">Chamados resolvidos</dt><dd class="text-3xl font-bold mt-1"><?= (int) $contagemChamados['concluidos'] ?> <span class="muted text-base font-normal">de <?= (int) $contagemChamados['total'] ?></span></dd></div>
             <div class="card rounded-xl p-4"><dt class="muted text-sm">Preparacao dos processos avaliados</dt><dd class="text-3xl font-bold mt-1"><?= $scoreGeral !== null ? (int) $scoreGeral . '%' : '&mdash;' ?></dd></div>
         </dl>
@@ -518,7 +542,7 @@ $dadosImportacaoChamados = $chamados[0]['data_importacao'] ?? null;
         <div class="card rounded-xl p-5 sm:p-6">
             <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
                 <h2 class="text-lg font-semibold">Ambiente e implantacao</h2>
-                <span class="muted text-xs"><?php if ($idClienteApi === ''): ?>Sem ID Cliente API cadastrado<?php elseif ($ambienteAtualizadoEm): ?>Dados GestaoPRO atualizados em <?= relatorioEncerramentoEsc(relatorioEncerramentoFormatarUso($ambienteAtualizadoEm)) ?><?php else: ?>Dados detalhados da API ainda nao consultados<?php endif; ?></span>
+                <?php if (!$isHtml): ?><span class="muted text-xs"><?php if ($idClienteApi === ''): ?>Sem ID Cliente API cadastrado<?php elseif ($ambienteAtualizadoEm): ?>Dados GestaoPRO atualizados em <?= relatorioEncerramentoEsc(relatorioEncerramentoFormatarUso($ambienteAtualizadoEm)) ?><?php else: ?>Dados detalhados da API ainda nao consultados<?php endif; ?></span><?php endif; ?>
             </div>
             <dl class="grid sm:grid-cols-2 lg:grid-cols-3 gap-x-8 gap-y-4 text-sm">
                 <?php
@@ -528,6 +552,7 @@ $dadosImportacaoChamados = $chamados[0]['data_importacao'] ?? null;
                 $ambienteDetalhado[] = ['Responsavel cadastrado', $cliente['vendedor'] ?? null];
                 $ambienteDetalhado[] = ['Recursos cadastrados', $recursos ? implode(', ', $recursos) : null];
                 foreach ($ambienteDetalhado as $indiceAmbiente => [$rotuloAmbiente, $valorAmbiente]):
+                    if ($isHtml && in_array($rotuloAmbiente, ['Previsao cadastrada', 'Encerramento'], true)) continue;
                     if ($valorAmbiente === null || trim((string) $valorAmbiente) === '') continue;
                     $valorAmbienteFormatado = in_array($indiceAmbiente, [4, 5, 6], true)
                         ? relatorioEncerramentoFormatarUso($valorAmbiente)
@@ -563,7 +588,7 @@ $dadosImportacaoChamados = $chamados[0]['data_importacao'] ?? null;
                 <h3 class="font-semibold mb-4">Historico de sessoes</h3>
                 <?php if (!$linhasTreinamentos): ?><p class="muted text-sm">Nenhuma sessao vinculada ao cliente.</p><?php else: ?>
                     <ol class="space-y-4">
-                        <?php foreach ($linhasTreinamentos as $linha):
+                        <?php foreach (array_slice($linhasTreinamentos, 0, 4) as $linha):
                             $treinamento = $linha['treinamento'];
                             $statusTreinamentoOriginal = strtoupper(trim((string) ($treinamento['status'] ?? '')));
                             if ($linha['encerramento_automatico']) {
@@ -613,17 +638,17 @@ $dadosImportacaoChamados = $chamados[0]['data_importacao'] ?? null;
             <p class="muted text-sm"><?= (int) $contagemChamados['total'] ?> registros &middot; <?= (int) $contagemChamados['concluidos'] ?> resolvidos &middot; <?= (int) $contagemChamados['pendentes'] ?> em acompanhamento &middot; <?= (int) $contagemChamados['cancelados'] ?> cancelados</p>
         </div>
         <div class="flex flex-wrap items-center justify-between gap-2">
-            <p class="muted text-sm">Origem: <?= relatorioEncerramentoEsc($origemChamados) ?><?php if ($dadosImportacaoChamados): ?> &middot; Importados em <?= relatorioEncerramentoEsc(relatorioEncerramentoFormatarData($dadosImportacaoChamados, true)) ?><?php endif; ?></p>
+            <?php if (!$isHtml): ?><p class="muted text-sm">Origem: <?= relatorioEncerramentoEsc($origemChamados) ?><?php if ($dadosImportacaoChamados): ?> &middot; Importados em <?= relatorioEncerramentoEsc(relatorioEncerramentoFormatarData($dadosImportacaoChamados, true)) ?><?php endif; ?></p><?php endif; ?>
             <a class="action-link noprint" href="chamados_gestaopro.php">Abrir monitor de chamados</a>
         </div>
         <?php if ($tiposChamados): ?><p class="text-sm"><span class="font-semibold">Assuntos mais frequentes:</span> <?php $assuntosResumo = []; foreach (array_slice($tiposChamados, 0, 5, true) as $tipo => $totalTipo) $assuntosResumo[] = relatorioEncerramentoEsc($tipo) . ' (' . (int) $totalTipo . ')'; ?><?= implode(', ', $assuntosResumo) ?></p><?php endif; ?>
         <?php if (!$chamados): ?><div class="card rounded-xl p-5 muted text-sm">Nenhum chamado disponivel para este cliente.</div><?php else: ?>
             <ul class="grid md:grid-cols-2 gap-4">
-                <?php foreach ($chamados as $chamado): $statusChamadoView = trim((string) ($chamado['status_chamado'] ?? 'Sem status')); ?>
+                <?php foreach ($chamadosExibidos as $chamado): $statusChamadoView = trim((string) ($chamado['status_chamado'] ?? 'Sem status')); ?>
                     <li class="card rounded-xl p-4">
                         <div class="flex items-center justify-between gap-2">
                             <span class="font-semibold">#<?= (int) $chamado['id_chamado_api'] ?></span>
-                            <span class="<?= $contagemChamados['concluidos'] && (strpos(mb_strtolower($statusChamadoView, 'UTF-8'), 'resol') !== false || strpos(mb_strtolower($statusChamadoView, 'UTF-8'), 'encerr') !== false || strpos(mb_strtolower($statusChamadoView, 'UTF-8'), 'conclu') !== false) ? 'b-ok' : 'b-brand' ?> rounded-full px-2.5 py-0.5 text-xs font-semibold"><?= relatorioEncerramentoEsc($statusChamadoView) ?></span>
+                            <span class="<?= relatorioChamadoResolvido($statusChamadoView) ? 'b-ok' : 'b-brand' ?> rounded-full px-2.5 py-0.5 text-xs font-semibold"><?= relatorioEncerramentoEsc($statusChamadoView) ?></span>
                         </div>
                         <p class="mt-2"><?= relatorioEncerramentoEsc($chamado['tipo_acompanhamento'] ?: 'Sem assunto informado') ?></p>
                         <p class="muted text-xs mt-1"><?= relatorioEncerramentoEsc($chamado['responsavel'] ?: 'Responsavel nao informado') ?><?php if (!empty($chamado['data_importacao'])): ?> &middot; <?= relatorioEncerramentoFormatarData($chamado['data_importacao'], true) ?><?php endif; ?></p>
