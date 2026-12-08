@@ -126,13 +126,126 @@ if (!$id_cliente) {
 
 
 // 1. Busca os dados do cliente para o cabeçalho
-$stmtCli = $pdo->prepare("SELECT fantasia, servidor, vendedor FROM clientes WHERE id_cliente = ?");
+$stmtCli = $pdo->prepare("SELECT fantasia, servidor, vendedor, ID_CLIENTE_API AS id_cliente_api FROM clientes WHERE id_cliente = ?");
 $stmtCli->execute([$id_cliente]);
 $cliente = $stmtCli->fetch();
 
 if (!$cliente) {
     header("Location: clientes.php");
     exit;
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['importar_treinamento_api'])) {
+    $idEventoApi = filter_var($_POST['api_agenda_id'] ?? null, FILTER_VALIDATE_INT);
+    $idClienteLocal = (int) $id_cliente;
+
+    try {
+        $idClienteApi = trim((string) ($cliente['id_cliente_api'] ?? ''));
+        if ($idClienteApi === '' || !ctype_digit($idClienteApi) || (int) $idClienteApi < 1 || !$idEventoApi || $idEventoApi < 1) {
+            throw new RuntimeException('Cliente ou treinamento da API inválido.');
+        }
+
+        $arquivoCacheApi = __DIR__ . '/logs/gp_cache_treinamentos_cliente_' . $idClienteApi . '.json';
+        $dadosCacheApi = is_file($arquivoCacheApi)
+            ? json_decode((string) file_get_contents($arquivoCacheApi), true)
+            : null;
+        $eventoApi = null;
+        foreach (($dadosCacheApi['treinamentos'] ?? []) as $treinamentoApi) {
+            if (is_array($treinamentoApi) && (string) ($treinamentoApi['ID'] ?? '') === (string) $idEventoApi) {
+                $eventoApi = $treinamentoApi;
+                break;
+            }
+        }
+        if (!$eventoApi || stripos((string) ($eventoApi['TIPOACOMP'] ?? ''), 'TREINAMENTO') === false) {
+            throw new RuntimeException('Treinamento não encontrado na última consulta à API. Atualize a lista e tente novamente.');
+        }
+
+        $stmtJaImportado = $pdo->prepare('SELECT id_treinamento FROM treinamentos WHERE gestaopro_agenda_id = ? LIMIT 1');
+        $stmtJaImportado->execute([$idEventoApi]);
+        if ($stmtJaImportado->fetchColumn()) {
+            header('Location: treinamentos_cliente.php?id_cliente=' . $idClienteLocal . '&api_importacao=duplicado');
+            exit;
+        }
+
+        foreach (['gestaopro_agenda_id' => 'BIGINT NULL', 'gestaopro_agenda_usuario' => 'INT NULL'] as $coluna => $definicao) {
+            $stmtColuna = $pdo->prepare("SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'treinamentos' AND COLUMN_NAME = ? LIMIT 1");
+            $stmtColuna->execute([$coluna]);
+            if (!$stmtColuna->fetchColumn()) {
+                $pdo->exec("ALTER TABLE treinamentos ADD COLUMN `{$coluna}` {$definicao}");
+            }
+        }
+
+        $indicesTreinamentos = $pdo->query('SHOW INDEX FROM treinamentos')->fetchAll(PDO::FETCH_ASSOC);
+        $temIndiceAgendaApi = false;
+        foreach ($indicesTreinamentos as $indice) {
+            if (($indice['Key_name'] ?? '') === 'uq_treinamentos_gestaopro_agenda') {
+                $temIndiceAgendaApi = true;
+                break;
+            }
+        }
+        if (!$temIndiceAgendaApi) {
+            try {
+                $pdo->exec('ALTER TABLE treinamentos ADD UNIQUE KEY uq_treinamentos_gestaopro_agenda (gestaopro_agenda_usuario, gestaopro_agenda_id)');
+            } catch (Throwable $e) {
+                error_log('Não foi possível criar o índice único da agenda GestãoPRO: ' . $e->getMessage());
+            }
+        }
+
+        $timezone = new DateTimeZone('America/Sao_Paulo');
+        $dataOriginalApi = trim((string) ($eventoApi['DATA'] ?? ''));
+        if ($dataOriginalApi === '') {
+            throw new RuntimeException('O treinamento da API não possui uma data válida.');
+        }
+        $dataApi = new DateTimeImmutable($dataOriginalApi);
+        $dataLocal = $dataApi->setTimezone($timezone)->format('Y-m-d');
+        $horaApi = trim((string) ($eventoApi['HORA'] ?? ''));
+        if (!preg_match('/^\d{1,2}:\d{2}$/', $horaApi)) {
+            $horaRetornoApi = trim((string) ($eventoApi['HORAREAL_RETORNO'] ?? ''));
+            $horaApi = $horaRetornoApi !== ''
+                ? (new DateTimeImmutable($horaRetornoApi))->setTimezone($timezone)->format('H:i')
+                : '00:00';
+        }
+        $dataTreinamento = DateTimeImmutable::createFromFormat('!Y-m-d H:i', $dataLocal . ' ' . $horaApi, $timezone);
+        if (!$dataTreinamento) {
+            throw new RuntimeException('Não foi possível interpretar a data do treinamento da API.');
+        }
+
+        $realizado = strtoupper(trim((string) ($eventoApi['PENDENTE'] ?? ''))) === 'F';
+        $statusTreinamento = $realizado ? 'RESOLVIDO' : 'PENDENTE';
+        $tema = trim((string) ($eventoApi['DESCRICAO'] ?? '')) ?: 'Treinamento GestãoPRO #' . $idEventoApi;
+        $observacoes = trim((string) ($eventoApi['NOTA'] ?? ''));
+
+        $pdo->beginTransaction();
+        $stmtInserirTreinamento = $pdo->prepare(
+            "INSERT INTO treinamentos
+                (id_cliente, id_contato, nome_contato, tema, status, treinamento_realizado,
+                 data_treinamento, observacoes, gestaopro_agenda_id, gestaopro_agenda_usuario)
+             VALUES (?, NULL, '', ?, ?, ?, ?, ?, ?, 53)"
+        );
+        $stmtInserirTreinamento->execute([
+            $idClienteLocal,
+            $tema,
+            $statusTreinamento,
+            1,
+            $dataTreinamento->format('Y-m-d H:i:s'),
+            $observacoes,
+            $idEventoApi,
+        ]);
+        $pdo->commit();
+
+        header('Location: treinamentos_cliente.php?id_cliente=' . $idClienteLocal . '&api_importacao=sucesso');
+        exit;
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        error_log('Falha ao importar treinamento GestãoPRO: ' . $e->getMessage());
+        $statusImportacao = $e instanceof PDOException && (string) $e->getCode() === '23000'
+            ? 'duplicado'
+            : 'erro';
+        header('Location: treinamentos_cliente.php?id_cliente=' . $idClienteLocal . '&api_importacao=' . $statusImportacao);
+        exit;
+    }
 }
 
 // 2. Buscar contatos deste cliente específico
@@ -167,6 +280,10 @@ $tem_contatos = !empty($contatos);
 $stmt = $pdo->prepare("SELECT * FROM treinamentos WHERE id_cliente = ? ORDER BY data_treinamento DESC");
 $stmt->execute([$id_cliente]);
 $treinamentos = $stmt->fetchAll();
+$idsTreinamentosApiSalvos = array_values(array_unique(array_filter(array_map(
+    static fn(array $treinamento): string => trim((string) ($treinamento['gestaopro_agenda_id'] ?? '')),
+    $treinamentos
+))));
 
 // 4. Busca observações do cliente
 $stmtObs = $pdo->prepare("SELECT * FROM observacoes_cliente WHERE id_cliente = ? ORDER BY data_observacao DESC");
@@ -573,6 +690,33 @@ body {
 
     </div>
 
+    <div class="stat-card-premium mt-4 gsap-reveal" id="treinamentos-api-card">
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-3">
+            <div>
+                <h4 class="fw-800 mb-1">Treinamentos do GestãoPro</h4>
+                <p class="text-muted small mb-0">Compare o histórico do sistema principal e importe as sessões que faltam neste cadastro.</p>
+            </div>
+            <button type="button" class="btn-premium btn-primary-premium" id="btn-atualizar-treinamentos-api" <?= ctype_digit(trim((string) ($cliente['id_cliente_api'] ?? ''))) && (int) $cliente['id_cliente_api'] > 0 ? '' : 'disabled' ?>>
+                <i class="bi bi-arrow-repeat" id="icone-atualizar-treinamentos-api"></i> Atualizar treinamentos
+            </button>
+        </div>
+        <?php
+        $mensagensImportacaoApi = [
+            'sucesso' => ['success', 'Treinamento importado para o sistema local.'],
+            'duplicado' => ['warning', 'Este treinamento já está salvo no sistema local.'],
+            'erro' => ['danger', 'Não foi possível importar o treinamento. Atualize a lista e tente novamente.'],
+        ];
+        $statusImportacaoApi = (string) ($_GET['api_importacao'] ?? '');
+        if (isset($mensagensImportacaoApi[$statusImportacaoApi])):
+        ?>
+            <div class="alert alert-<?= $mensagensImportacaoApi[$statusImportacaoApi][0] ?> mt-3 mb-0" role="status"><?= htmlspecialchars($mensagensImportacaoApi[$statusImportacaoApi][1], ENT_QUOTES, 'UTF-8') ?></div>
+        <?php endif; ?>
+        <div class="small text-muted mt-3" id="treinamentos-api-feedback" role="status">
+            <?= ctype_digit(trim((string) ($cliente['id_cliente_api'] ?? ''))) && (int) $cliente['id_cliente_api'] > 0 ? 'Clique em “Atualizar treinamentos” para consultar o histórico da API.' : 'Este cliente não possui ID Cliente API cadastrado.' ?>
+        </div>
+        <div class="mt-3" id="treinamentos-api-lista"></div>
+    </div>
+
     <!-- Timeline Area -->
     <div class="gsap-reveal mt-5">
         <div class="d-flex align-items-center gap-3 mb-4">
@@ -703,6 +847,99 @@ body {
         <?php endif; ?>
     </div>
 </div>
+
+<script>
+(() => {
+    const botao = document.getElementById('btn-atualizar-treinamentos-api');
+    const feedback = document.getElementById('treinamentos-api-feedback');
+    const lista = document.getElementById('treinamentos-api-lista');
+    const icone = document.getElementById('icone-atualizar-treinamentos-api');
+    if (!botao || !feedback || !lista || botao.disabled) return;
+
+    const idClienteApi = <?= json_encode(trim((string) ($cliente['id_cliente_api'] ?? '')), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+    const idsSalvos = new Set(<?= json_encode($idsTreinamentosApiSalvos, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>.map(String));
+    const escapar = valor => String(valor == null ? '' : valor)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+
+    function formatarData(valor) {
+        const data = new Date(valor);
+        return Number.isNaN(data.getTime()) ? 'Data não informada' : new Intl.DateTimeFormat('pt-BR', {
+            timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric'
+        }).format(data);
+    }
+
+    function formatarHora(evento) {
+        const hora = String(evento.HORA || '');
+        if (/^\d{1,2}:\d{2}$/.test(hora)) return hora;
+        const data = new Date(evento.HORAREAL_RETORNO || '');
+        return Number.isNaN(data.getTime()) ? '—' : new Intl.DateTimeFormat('pt-BR', {
+            timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit'
+        }).format(data);
+    }
+
+    function renderizarTreinamentos(resposta) {
+        const todos = Array.isArray(resposta.dados?.treinamentos) ? resposta.dados.treinamentos : [];
+        const treinamentosApi = todos.filter(evento => /treinamento/i.test(String(evento.TIPOACOMP || '')));
+        const faltantes = treinamentosApi
+            .filter(evento => evento.ID != null && !idsSalvos.has(String(evento.ID)))
+            .sort((a, b) => String(b.DATA || '').localeCompare(String(a.DATA || '')));
+
+        feedback.textContent = `${treinamentosApi.length} treinamento(s) encontrados na API · ${resposta.origem === 'cache' ? 'cache' : 'consulta atualizada'}${resposta.gerado_em ? ` · ${resposta.gerado_em}` : ''}`;
+        if (!faltantes.length) {
+            lista.innerHTML = '<div class="alert alert-success mb-0">Todos os treinamentos da API já estão salvos localmente.</div>';
+            return;
+        }
+
+        lista.innerHTML = `<div class="table-responsive"><table class="table align-middle mb-0">
+            <thead><tr><th>Data</th><th>Treinamento</th><th>Responsável</th><th>Status</th><th class="text-end">Ação</th></tr></thead>
+            <tbody>${faltantes.map(evento => {
+                const concluido = String(evento.PENDENTE || '').trim().toUpperCase() === 'F';
+                const status = concluido
+                    ? '<span class="badge bg-success">Concluído</span>'
+                    : '<span class="badge bg-warning text-dark">Pendente</span>';
+                const data = `${formatarData(evento.DATA)} ${formatarHora(evento)}`;
+                return `<tr>
+                    <td class="text-nowrap">${escapar(data)}</td>
+                    <td class="fw-semibold">${escapar(evento.DESCRICAO || 'Treinamento sem descrição')}<div class="small text-muted">Evento API #${escapar(evento.ID)}</div></td>
+                    <td>${escapar(evento.RESPONSAVEL || 'Não informado')}</td>
+                    <td>${status}</td>
+                    <td class="text-end"><form method="post" action="treinamentos_cliente.php?id_cliente=<?= (int) $id_cliente ?>" class="m-0">
+                        <input type="hidden" name="api_agenda_id" value="${escapar(evento.ID)}">
+                        <button type="submit" name="importar_treinamento_api" value="1" class="btn btn-sm btn-outline-primary"><i class="bi bi-download me-1"></i>Salvar no local</button>
+                    </form></td>
+                </tr>`;
+            }).join('')}</tbody>
+        </table></div>`;
+    }
+
+    botao.addEventListener('click', async () => {
+        botao.disabled = true;
+        icone.classList.add('spin');
+        feedback.textContent = 'Consultando todos os treinamentos no GestãoPro...';
+        lista.replaceChildren();
+        try {
+            const parametros = new URLSearchParams({endpoint: 'treinamentos_cliente', id_cliente_api: idClienteApi, forcar: '1'});
+            const resposta = await fetch(`api_gestaopro_bridge.php?${parametros.toString()}`, {
+                headers: {'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest'},
+                cache: 'no-store'
+            });
+            const dados = await resposta.json();
+            if (!resposta.ok || !dados.sucesso) throw new Error(dados.erro || 'Falha ao consultar os treinamentos.');
+            renderizarTreinamentos(dados);
+        } catch (erro) {
+            feedback.textContent = erro.message || 'Não foi possível consultar os treinamentos da API.';
+            lista.innerHTML = '<div class="alert alert-danger mb-0">Os dados locais continuam disponíveis. Tente atualizar novamente.</div>';
+        } finally {
+            botao.disabled = false;
+            icone.classList.remove('spin');
+        }
+    });
+})();
+</script>
 
 
 

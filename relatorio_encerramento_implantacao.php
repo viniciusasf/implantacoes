@@ -107,6 +107,7 @@ $stmtTreinamentos = $pdo->prepare(
         'SELECT t.id_treinamento, t.data_treinamento, t.data_treinamento_encerrado,
             t.tema, t.status, t.treinamento_realizado, t.observacoes,
             t.tipo_pendencia_encerramento, t.observacao_encerramento, t.nome_contato,
+            t.gestaopro_agenda_id,
             co.nome AS contato_nome
      FROM treinamentos t
      LEFT JOIN contatos co ON co.id_contato = t.id_contato
@@ -115,6 +116,7 @@ $stmtTreinamentos = $pdo->prepare(
 );
 $stmtTreinamentos->execute([$idCliente]);
 $treinamentos = $stmtTreinamentos->fetchAll(PDO::FETCH_ASSOC);
+$totalTreinamentosRegistrados = count($treinamentos);
 
 $contagemTreinamentos = [
     'planejados' => 0,
@@ -255,6 +257,10 @@ foreach ($processos as $slug => $nomeProcesso) {
         'pronto' => $pronto,
     ];
 }
+$linhasAvaliacao = array_merge(
+    array_filter($linhasAvaliacao, static fn(array $linha): bool => $linha['aplicavel']),
+    array_filter($linhasAvaliacao, static fn(array $linha): bool => !$linha['aplicavel'])
+);
 $scoreGeral = $processosAplicaveis > 0 ? round($scoreGeral / $processosAplicaveis) : null;
 $coberturaAvaliacao = count($avaliacoes) > 0
     ? round(min(100, count($avaliacoes) / count($processos) * 100))
@@ -483,7 +489,7 @@ $dadosImportacaoChamados = $chamados[0]['data_importacao'] ?? null;
 
         <div class="card rounded-xl p-5 sm:p-6">
             <div class="flex flex-wrap items-end justify-between gap-2">
-                <h2 class="text-lg font-semibold"><?= $contagemTreinamentos['realizados'] ?> de <?= $contagemTreinamentos['planejados'] ?> treinamentos realizados</h2>
+                <h2 class="text-lg font-semibold"><?= $contagemTreinamentos['realizados'] ?> de <?= $contagemTreinamentos['planejados'] ?> treinamentos realizados no período</h2>
                 <p class="muted text-sm"><?= $taxaRealizacao !== null ? number_format($taxaRealizacao, 1, ',', '.') . '% de realizacao' : 'Sem treinamentos no periodo' ?></p>
             </div>
             <div class="segments mt-4" role="img" aria-label="<?= (int) $contagemTreinamentos['realizados'] ?> realizados, <?= (int) $contagemTreinamentos['nao_realizados'] ?> nao realizados e <?= (int) $contagemTreinamentos['pendentes'] ?> pendentes, de <?= (int) $contagemTreinamentos['planejados'] ?> treinamentos">
@@ -501,9 +507,10 @@ $dadosImportacaoChamados = $chamados[0]['data_importacao'] ?? null;
             </p>
         </div>
 
-        <dl class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <dl class="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
             <div class="card rounded-xl p-4"><dt class="muted text-sm">Dias de implantacao</dt><dd class="text-3xl font-bold mt-1"><?= $diasImplantacao !== null ? (int) $diasImplantacao : '&mdash;' ?><?= $implantacaoAtiva ? '<span class="muted text-base font-normal"> ate hoje</span>' : '' ?></dd></div>
-            <div class="card rounded-xl p-4"><dt class="muted text-sm">Treinamentos agendados</dt><dd class="text-3xl font-bold mt-1"><?= (int) $contagemTreinamentos['planejados'] ?></dd></div>
+            <div class="card rounded-xl p-4"><dt class="muted text-sm">Sessões totais cadastradas</dt><dd class="text-3xl font-bold mt-1"><?= (int) $totalTreinamentosRegistrados ?></dd></div>
+            <div class="card rounded-xl p-4"><dt class="muted text-sm">Sessões no período</dt><dd class="text-3xl font-bold mt-1"><?= (int) $contagemTreinamentos['planejados'] ?></dd></div>
             <div class="card rounded-xl p-4"><dt class="muted text-sm">Chamados resolvidos</dt><dd class="text-3xl font-bold mt-1"><?= (int) $contagemChamados['concluidos'] ?> <span class="muted text-base font-normal">de <?= (int) $contagemChamados['total'] ?></span></dd></div>
             <div class="card rounded-xl p-4"><dt class="muted text-sm">Preparacao dos processos avaliados</dt><dd class="text-3xl font-bold mt-1"><?= $scoreGeral !== null ? (int) $scoreGeral . '%' : '&mdash;' ?></dd></div>
         </dl>
@@ -585,7 +592,13 @@ $dadosImportacaoChamados = $chamados[0]['data_importacao'] ?? null;
                                     <span class="b-brand rounded-full px-2.5 py-0.5 text-xs font-semibold"><?= relatorioEncerramentoEsc($linha['situacao_periodo']) ?></span>
                                 </div>
                                 <p class="muted text-sm mt-1"><?= relatorioEncerramentoFormatarData($treinamento['data_treinamento'], true) ?> &middot; com <?= relatorioEncerramentoEsc($treinamento['contato_nome'] ?: ($treinamento['nome_contato'] ?: 'Nao informado')) ?></p>
-                                <?php if (!empty($treinamento['observacoes']) || !empty($treinamento['observacao_encerramento'])): ?><p class="text-sm mt-1"><?= relatorioEncerramentoEsc(trim(($treinamento['observacoes'] ?? '') . ' ' . ($treinamento['observacao_encerramento'] ?? ''))) ?></p><?php endif; ?>
+                                <?php
+                                $textoSessaoLocal = trim(($treinamento['observacoes'] ?? '') . ' ' . ($treinamento['observacao_encerramento'] ?? ''));
+                                $idEventoGestaoPro = (int) ($treinamento['gestaopro_agenda_id'] ?? 0);
+                                if ($textoSessaoLocal !== '' || $idEventoGestaoPro > 0):
+                                ?>
+                                    <p class="text-sm mt-1"<?= $idEventoGestaoPro > 0 ? ' data-api-event-id="' . $idEventoGestaoPro . '"' : '' ?>><?= relatorioEncerramentoEsc($textoSessaoLocal) ?></p>
+                                <?php endif; ?>
                             </li>
                         <?php endforeach; ?>
                     </ol>
@@ -648,7 +661,10 @@ $dadosImportacaoChamados = $chamados[0]['data_importacao'] ?? null;
     </section>
 
     <section id="preparacao" aria-labelledby="titulo-preparacao" class="space-y-5">
-        <h2 id="titulo-preparacao" class="text-2xl font-bold tracking-tight">Preparacao operacional</h2>
+        <div class="flex flex-wrap items-center justify-between gap-3">
+            <h2 id="titulo-preparacao" class="text-2xl font-bold tracking-tight">Preparacao operacional</h2>
+            <a class="action-link noprint" href="treinamento_efetivo.php?id_cliente=<?= (int) $idCliente ?>">Abrir Treinamento Efetivo</a>
+        </div>
         <div class="grid sm:grid-cols-3 gap-4">
             <div class="card rounded-xl p-4"><p class="muted text-sm">Indice composto</p><p class="text-3xl font-bold mt-1"><?= $scoreGeral !== null ? (int) $scoreGeral . '%' : '&mdash;' ?></p></div>
             <div class="card rounded-xl p-4"><p class="muted text-sm">Processos avaliados</p><p class="text-3xl font-bold mt-1"><?= (int) $processosAplicaveis ?> <span class="muted text-base font-normal">de <?= count($processos) ?></span></p></div>
@@ -793,6 +809,31 @@ require_once __DIR__ . '/header.php';
             botao.textContent = 'Atualizar Uso';
         }
     });
+})();
+</script>
+<script>
+(() => {
+    const elementos = Array.from(document.querySelectorAll('[data-api-event-id]'));
+    const ids = [...new Set(elementos.map(elemento => elemento.dataset.apiEventId).filter(Boolean))];
+    if (!ids.length) return;
+
+    const parametros = new URLSearchParams({endpoint: 'evento_comentarios_lote', ids: ids.join(',')});
+    fetch(`api_gestaopro_bridge.php?${parametros.toString()}`, {
+        headers: {'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest'}
+    }).then(async resposta => {
+        const dados = await resposta.json();
+        if (!resposta.ok || !dados.sucesso) return;
+
+        elementos.forEach(elemento => {
+            const comentarios = dados.dados?.[elemento.dataset.apiEventId];
+            if (!Array.isArray(comentarios)) return;
+
+            const respostas = comentarios
+                .filter(comentario => typeof comentario?.RESPOSTA === 'string' && comentario.RESPOSTA.trim() !== '')
+                .sort((a, b) => (Date.parse(b.DATA) || 0) - (Date.parse(a.DATA) || 0));
+            if (respostas.length) elemento.textContent = respostas[0].RESPOSTA.trim();
+        });
+    }).catch(() => {});
 })();
 </script>
 <script>

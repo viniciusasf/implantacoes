@@ -25,7 +25,7 @@ define('GP_LOGIN',     appRequiredConfig('gestaopro', 'login'));
 define('GP_SENHA',     appRequiredConfig('gestaopro', 'password'));
 define('GP_CACHE_TTL', 300); // 5 minutos
 
-$ENDPOINTS_VALIDOS = ['implantacoes', 'chamados', 'chamados_cliente', 'acompanhamentos_cliente', 'acompanhamentos_cliente_lote', 'uso', 'mesa', 'cliente_detalhes', 'cliente_detalhes_lote'];
+$ENDPOINTS_VALIDOS = ['implantacoes', 'chamados', 'chamados_cliente', 'acompanhamentos_cliente', 'acompanhamentos_cliente_lote', 'uso', 'mesa', 'cliente_detalhes', 'cliente_detalhes_lote', 'evento_comentarios_lote', 'treinamentos_cliente'];
 $endpoint = $_GET['endpoint'] ?? 'implantacoes';
 $base_endpoint = explode('/', explode('?', $endpoint)[0])[0];
 
@@ -581,8 +581,117 @@ function buscarEndpointsEmLote(array $paths, string $cookieStr): array {
     return $resultados;
 }
 
+if ($base_endpoint === 'evento_comentarios_lote') {
+    $idsEvento = array_values(array_unique(array_filter(
+        array_map('trim', explode(',', (string) ($_GET['ids'] ?? ''))),
+        static fn(string $id): bool => $id !== '' && ctype_digit($id) && (int) $id > 0
+    )));
+    if (!$idsEvento || count($idsEvento) > 300) {
+        http_response_code(400);
+        echo json_encode(['sucesso' => false, 'erro' => 'Informe de 1 a 300 IDs de eventos válidos.'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    $forcarComentarios = !empty($_GET['forcar']);
+    $comentariosPorEvento = [];
+    $cacheExpiradoPorEvento = [];
+    $pathsPendentes = [];
+    foreach ($idsEvento as $idEvento) {
+        $arquivoCache = __DIR__ . '/logs/gp_cache_evento_comentarios_' . $idEvento . '.json';
+        $cache = !$forcarComentarios ? lerCache($arquivoCache) : null;
+        if ($cache !== null) {
+            $comentariosPorEvento[$idEvento] = $cache;
+            continue;
+        }
+
+        $cacheExpiradoPorEvento[$idEvento] = lerCache($arquivoCache, true);
+        $pathsPendentes[$idEvento] = '/api/implantacoes/eventos/' . rawurlencode($idEvento) . '/comentarios';
+    }
+
+    $origemComentarios = 'cache';
+    if ($pathsPendentes) {
+        $cookieComentarios = fazerLogin();
+        if ($cookieComentarios) {
+            foreach (array_chunk($pathsPendentes, 40, true) as $lote) {
+                $respostas = buscarEndpointsEmLote($lote, $cookieComentarios);
+                foreach ($lote as $idEvento => $_path) {
+                    $comentarios = $respostas[$idEvento] ?? null;
+                    if (is_array($comentarios)) {
+                        salvarCache(__DIR__ . '/logs/gp_cache_evento_comentarios_' . $idEvento . '.json', $comentarios);
+                        $comentariosPorEvento[$idEvento] = $comentarios;
+                        $origemComentarios = 'api';
+                    } elseif (is_array($cacheExpiradoPorEvento[$idEvento])) {
+                        $comentariosPorEvento[$idEvento] = $cacheExpiradoPorEvento[$idEvento];
+                    }
+                }
+            }
+        } else {
+            foreach ($cacheExpiradoPorEvento as $idEvento => $comentariosCache) {
+                if (is_array($comentariosCache)) {
+                    $comentariosPorEvento[$idEvento] = $comentariosCache;
+                }
+            }
+        }
+    }
+
+    echo json_encode([
+        'sucesso' => true,
+        'origem' => $origemComentarios,
+        'gerado_em' => date('d/m/Y H:i:s'),
+        'dados' => $comentariosPorEvento,
+        'ids_sem_dados' => array_values(array_diff($idsEvento, array_keys($comentariosPorEvento))),
+    ], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
 // ── Fluxo principal ───────────────────────────────────────────────────────────
 try {
+    if ($base_endpoint === 'treinamentos_cliente') {
+        $idClienteApi = trim((string) ($_GET['id_cliente_api'] ?? ''));
+        if ($idClienteApi === '' || !ctype_digit($idClienteApi) || (int) $idClienteApi < 1) {
+            http_response_code(400);
+            echo json_encode(['sucesso' => false, 'erro' => 'ID Cliente API inválido.'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        $arquivoCache = __DIR__ . '/logs/gp_cache_treinamentos_cliente_' . $idClienteApi . '.json';
+        $forcar = !empty($_GET['forcar']);
+        $dadosTreinamentos = !$forcar ? lerCache($arquivoCache) : null;
+        $cacheContingencia = lerCache($arquivoCache, true);
+        $origemTreinamentos = $dadosTreinamentos !== null ? 'cache' : 'api';
+
+        if ($dadosTreinamentos === null) {
+            $cookie = fazerLogin();
+            if ($cookie) {
+                $respostaApi = buscarEndpoint('/api/clientes/implantacao/' . rawurlencode($idClienteApi), $cookie);
+                if (is_array($respostaApi) && is_array($respostaApi['treinamentos'] ?? null)) {
+                    $dadosTreinamentos = $respostaApi;
+                    salvarCache($arquivoCache, $dadosTreinamentos);
+                }
+            }
+
+            if ($dadosTreinamentos === null && is_array($cacheContingencia) && is_array($cacheContingencia['treinamentos'] ?? null)) {
+                $dadosTreinamentos = $cacheContingencia;
+                $origemTreinamentos = 'cache';
+            }
+        }
+
+        if (!is_array($dadosTreinamentos) || !is_array($dadosTreinamentos['treinamentos'] ?? null)) {
+            http_response_code(502);
+            echo json_encode(['sucesso' => false, 'erro' => 'Não foi possível consultar os treinamentos deste cliente na API GestãoPro.'], JSON_UNESCAPED_UNICODE);
+            exit;
+        }
+
+        echo json_encode([
+            'sucesso' => true,
+            'origem' => $origemTreinamentos,
+            'gerado_em' => date('d/m/Y H:i:s', is_file($arquivoCache) ? filemtime($arquivoCache) : time()),
+            'id_cliente_api' => $idClienteApi,
+            'dados' => $dadosTreinamentos,
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
     if ($base_endpoint === 'acompanhamentos_cliente_lote') {
         $idsInformados = array_filter(array_map('trim', explode(',', (string) ($_GET['ids'] ?? ''))));
         $idsClientes = array_values(array_unique(array_filter($idsInformados, static fn($id) => ctype_digit($id) && (int) $id > 0)));
