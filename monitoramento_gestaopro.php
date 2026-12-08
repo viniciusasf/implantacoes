@@ -1198,7 +1198,7 @@ let solicitacaoDetalhesCadastro = 0;
 function normalizarPlanoCadastroGP(valorPlano) {
     const texto = String(valorPlano || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
     if (/(GEST(?:AO|ÃO)\s*GPT|GEST\s*GPT|GPT)/.test(texto)) {
-        return 'GestãoGP';
+        return 'GestãoGPT';
     }
     return String(valorPlano || '').trim();
 }
