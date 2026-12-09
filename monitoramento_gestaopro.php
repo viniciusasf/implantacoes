@@ -33,12 +33,6 @@ while ($row_retorno = $stmt_retornos->fetch(PDO::FETCH_ASSOC)) {
 
 <!-- PAGE HEADER -->
 <div class="d-flex align-items-center justify-content-between mb-4">
-                        <li>
-                            <div class="form-check mb-1">
-                                <input class="form-check-input filtro-status-cb" type="checkbox" value="VALIDACAO" id="chk-status-validacao" checked>
-                                <label class="form-check-label w-100" for="chk-status-validacao" style="cursor:pointer;">Em validação</label>
-                            </div>
-                        </li>
     <div>
         <h1 class="mb-1" style="font-size:1.6rem;">
             <i class="bi bi-cloud-arrow-down-fill me-2" style="color:var(--primary)"></i>
@@ -72,7 +66,7 @@ while ($row_retorno = $stmt_retornos->fetch(PDO::FETCH_ASSOC)) {
         ['id'=>'kpi-andamento','label'=>'Em Andamento',   'icon'=>'bi-play-circle-fill',  'color'=>'info'],
         ['id'=>'kpi-clienteok','label'=>'Cliente OK',     'icon'=>'bi-check-circle',      'color'=>'primary'],
         ['id'=>'kpi-aguardando','label'=>'Aguard. Cliente','icon'=>'bi-hourglass-split',  'color'=>'warning'],
-        ['id'=>'kpi-encerrado','label'=>'Encerrados',     'icon'=>'bi-check-circle-fill', 'color'=>'success'],
+        ['id'=>'kpi-licencas-ativas','label'=>'Licenças Ativas','icon'=>'bi-key-fill', 'color'=>'success'],
         ['id'=>'kpi-total-licencas','label'=>'Total de Licenças','icon'=>'bi-key-fill', 'color'=>'primary'],
     ];
     foreach ($kpis as $k): ?>
@@ -186,6 +180,7 @@ while ($row_retorno = $stmt_retornos->fetch(PDO::FETCH_ASSOC)) {
                             <th class="py-3 sortable" data-col="VENDEDOR">Consultor <i class="bi bi-chevron-expand ms-1"></i></th>
                             <th class="py-3 sortable" data-col="SERVIDOR">Servidor <i class="bi bi-chevron-expand ms-1"></i></th>
                             <th class="py-3 sortable" data-col="NUM_LICENCAS" style="text-align:center">Licenças <i class="bi bi-chevron-expand ms-1"></i></th>
+                            <th class="py-3 sortable" data-col="SITUACAO">Situação <i class="bi bi-chevron-expand ms-1"></i></th>
                             <th class="py-3" style="text-align:center">Chamados</th>
                             <th class="py-3" style="text-align:center">Ações</th>
                         </tr>
@@ -477,6 +472,37 @@ const CHAMADOS_STATUS_FECHADOS = ['Resolvido','Encerrado','Cancelado'];
             const servidorCliente = r.SERVIDOR || r.SERVIDORNUVEM || '';
             const dataInicioPadrao = r.DATA_INICIO || r.INICIO || r.DATAINICIO || '';
             const licencasCliente = r.NUM_LICENCAS ?? obterNumeroLicencas(r);
+            const situacoesOriginais = (Array.isArray(r.SITUACAO) ? r.SITUACAO : [r.SITUACAO || 'Normal'])
+                .map(situacao => String(situacao || '').trim())
+                .filter(Boolean);
+            const flagAtivaRender = valor => ['T', '1', 'TRUE', 'S', 'SIM', 'Y', 'YES'].includes(String(valor ?? '').trim().toUpperCase());
+            const situacoesNormalizadas = situacoesOriginais.join(' | ').toLocaleLowerCase('pt-BR');
+            const continuidadeInterrompida = flagAtivaRender(
+                r.CONTINUIDADE_INTERROMPIDA
+                ?? r.CONTINUIDADE_INTERRUPPIDA
+                ?? r.CONTINUIDADEINTERRUPPIDA
+            )
+                || /continuidade\s+interrompida/i.test(situacoesNormalizadas);
+            const financeiroAtrasado = flagAtivaRender(r.FINANCEIRO_ATRASO ?? r.FINANCEIRO_ATRASADO ?? r.FINANCEIROATRASO)
+                || /financeiro\s+atrasado/i.test(situacoesNormalizadas);
+            const situacoesCliente = [];
+            if (continuidadeInterrompida) situacoesCliente.push('Continuidade interrompida');
+            if (financeiroAtrasado) situacoesCliente.push('Financeiro atrasado');
+            situacoesOriginais.filter(texto => {
+                const normalizado = texto.toLocaleLowerCase('pt-BR');
+                return !normalizado.includes('continuidade interrompida')
+                    && !normalizado.includes('financeiro atrasado')
+                    && normalizado !== 'normal';
+            }).forEach(texto => situacoesCliente.push(texto));
+            if (!situacoesCliente.length) situacoesCliente.push('Normal');
+            const situacaoTexto = situacoesCliente.join(' e ');
+            const situacaoNormalizada = situacaoTexto.toLocaleLowerCase('pt-BR');
+            const classeSituacao = situacaoNormalizada.includes('financeiro atrasado')
+                ? 'bg-danger-subtle text-danger-emphasis'
+                : (situacaoNormalizada.includes('continuidade interrompida')
+                    ? 'bg-warning-subtle text-warning-emphasis'
+                    : 'bg-success-subtle text-success-emphasis');
+            const badgesSituacao = `<span class="badge ${classeSituacao}">${escapeHtml(situacaoTexto || 'Normal')}</span>`;
             const licencasApi = licencasCliente;
             const dadosAtualizacao = {
                 fantasia: nomeCliente,
@@ -531,6 +557,7 @@ const CHAMADOS_STATUS_FECHADOS = ['Resolvido','Encerrado','Cancelado'];
                 <td style="text-align:center;font-size:.82rem;font-weight:600;">
                     ${licencasCliente}
                 </td>
+                <td><div class="d-flex flex-wrap gap-1">${badgesSituacao}</div></td>
                 <td style="text-align:center;font-size:.82rem;font-weight:600;color:var(--primary);">
                     ${totalChamados}
                 </td>
@@ -590,11 +617,16 @@ const CHAMADOS_STATUS_FECHADOS = ['Resolvido','Encerrado','Cancelado'];
         document.getElementById('kpi-andamento').textContent = lista.filter(r=>r.STATUS_IMPLANTACAO==='ANDAMENTO' || r.STATUS_IMPLANTACAO==='VALIDACAO').length;
         document.getElementById('kpi-clienteok').textContent = lista.filter(r=>r.STATUS_IMPLANTACAO==='CLIENTE.OK').length;
         document.getElementById('kpi-aguardando').textContent= lista.filter(r=>r.STATUS_IMPLANTACAO==='AGUARD.CLI' || r.STATUS_IMPLANTACAO==='RISCO CANC').length;
-        document.getElementById('kpi-encerrado').textContent = todosRegistros.filter(r=>r.STATUS_IMPLANTACAO==='ENCERRADA' && (r.VENDEDOR2 === 'VINICIUS' || r.VENDEDOR === 'VINICIUS')).length;
         const totalLicencas = lista.reduce((total, cliente) => {
             const valor = Number(cliente.NUM_LICENCAS ?? obterNumeroLicencas(cliente));
             return total + (Number.isFinite(valor) ? valor : 0);
         }, 0);
+        const licencasAtivas = lista.reduce((total, cliente) => {
+            if (cliente.CONTINUIDADE_INTERROMPIDA) return total;
+            const valor = Number(cliente.NUM_LICENCAS ?? obterNumeroLicencas(cliente));
+            return total + (Number.isFinite(valor) ? valor : 0);
+        }, 0);
+        document.getElementById('kpi-licencas-ativas').textContent = licencasAtivas.toLocaleString('pt-BR');
         document.getElementById('kpi-total-licencas').textContent = totalLicencas.toLocaleString('pt-BR');
     }
 
@@ -650,7 +682,7 @@ const CHAMADOS_STATUS_FECHADOS = ['Resolvido','Encerrado','Cancelado'];
         document.getElementById('wrapper-tabela').classList.add('d-none');
         document.getElementById('ico-refresh').className = 'bi bi-arrow-clockwise';
 
-        let pClientes, pChamados, pLicencas;
+        let pClientes, pChamados, pLicencas, pSituacao;
 
         if (fonte === 'mesa') {
             const urlMesa = 'api_gestaopro_bridge.php?endpoint=mesa&usuario=53&secoes=clientes,chamados' + (forcar ? '&forcar=1' : (somenteCache ? '&somente_cache=1' : ''));
@@ -662,6 +694,7 @@ const CHAMADOS_STATUS_FECHADOS = ['Resolvido','Encerrado','Cancelado'];
                 .then(r => r.json())
                 .catch(() => null);
             pChamados = Promise.resolve({ sucesso: true, dados: { chamados: [] } });
+            pSituacao = Promise.resolve(null);
         } else {
             const url = forcar
                 ? 'api_gestaopro_bridge.php?forcar=1'
@@ -672,13 +705,19 @@ const CHAMADOS_STATUS_FECHADOS = ['Resolvido','Encerrado','Cancelado'];
 
             pClientes = fetch(url).then(r => r.json());
             pLicencas = Promise.resolve(null);
+            const parametrosSituacao = new URLSearchParams({endpoint: 'mesa', usuario: '53', secoes: 'clientes'});
+            if (forcar) parametrosSituacao.set('forcar', '1');
+            if (somenteCache) parametrosSituacao.set('somente_cache', '1');
+            pSituacao = fetch(`api_gestaopro_bridge.php?${parametrosSituacao.toString()}`)
+                .then(r => r.json())
+                .catch(() => null);
             pChamados = fetch(urlChamados)
                 .then(r => r.json())
                 .catch(err => ({ sucesso: false, erro: err.message || 'Falha de conexão' }));
         }
 
-        Promise.all([pClientes, pChamados, pLicencas])
-            .then(([resp, respChamados, respLicencas]) => {
+        Promise.all([pClientes, pChamados, pLicencas, pSituacao])
+            .then(([resp, respChamados, respLicencas, respSituacao]) => {
                 if (!resp.sucesso) throw new Error(resp.erro || 'Erro ao carregar clientes');
 
                 let clientes = resp.dados.clientes || resp.dados || [];
@@ -690,6 +729,52 @@ const CHAMADOS_STATUS_FECHADOS = ['Resolvido','Encerrado','Cancelado'];
                         : (Array.isArray(dadosImplantacoes?.implantacoes) ? dadosImplantacoes.implantacoes : []));
                 const licencasPorCliente = new Map();
                 const implantacaoPorCliente = new Map();
+                const clientesSituacao = fonte === 'mesa'
+                    ? (Array.isArray(resp.dados?.clientes) ? resp.dados.clientes : [])
+                    : (respSituacao && respSituacao.sucesso && Array.isArray(respSituacao.dados?.clientes) ? respSituacao.dados.clientes : []);
+                const situacaoPorCliente = new Map();
+                const situacaoPorSerial = new Map();
+                const situacaoPorNome = new Map();
+                const normalizarChaveCliente = valor => String(valor || '')
+                    .normalize('NFD')
+                    .replace(/[\u0300-\u036f]/g, '')
+                    .replace(/\s+/g, ' ')
+                    .trim()
+                    .toUpperCase();
+                clientesSituacao.forEach(cliente => {
+                    // A mesa e a lista de implantações podem expor IDs diferentes; indexa pelos identificadores disponíveis.
+                    const idMesa = String(cliente.ID || cliente.ID_CLIENTE_API || cliente.ID_CLIENTE || '').trim();
+                    if (idMesa) situacaoPorCliente.set(idMesa, cliente);
+                    const serial = normalizarChaveCliente(cliente.SERIAL);
+                    if (serial) situacaoPorSerial.set(serial, cliente);
+                    [cliente.FANTASIA, cliente.RAZAOSOCIAL, cliente.NOME].forEach(nome => {
+                        const chaveNome = normalizarChaveCliente(nome);
+                        if (chaveNome) situacaoPorNome.set(chaveNome, cliente);
+                    });
+                });
+                const flagAtiva = valor => ['T', '1', 'TRUE', 'S', 'SIM', 'Y', 'YES'].includes(String(valor ?? '').trim().toUpperCase());
+                const calcularSituacaoCliente = (cliente, registroImplantacao, situacaoApi) => {
+                    const fontes = [cliente, registroImplantacao, situacaoApi].filter(Boolean);
+                    const continuidadeInterrompida = fontes.some(fonte => flagAtiva(
+                        fonte.CONTINUIDADE_INTERROMPIDA
+                        ?? fonte.CONTINUIDADE_INTERRUPPIDA
+                        ?? fonte.CONTINUIDADEINTERRUPPIDA
+                    ));
+                    const financeiroAtrasado = fontes.some(fonte => flagAtiva(fonte.FINANCEIRO_ATRASO ?? fonte.FINANCEIRO_ATRASADO ?? fonte.FINANCEIROATRASO));
+                    const situacaoTexto = fontes.map(fonte => fonte.SITUACAO_CLIENTE ?? fonte.SITUACAO ?? fonte.STATUS_CLIENTE)
+                        .filter(valor => typeof valor === 'string' && valor.trim() !== '')
+                        .join(' | ');
+                    const situacoes = [];
+                    if (continuidadeInterrompida || /continuidade\s+interrompida/i.test(situacaoTexto)) situacoes.push('Continuidade interrompida');
+                    if (financeiroAtrasado || /financeiro\s+atrasado/i.test(situacaoTexto)) situacoes.push('Financeiro atrasado');
+                    const situacaoNormalizada = situacaoTexto.toLocaleLowerCase('pt-BR');
+                    if (!situacoes.length && situacaoNormalizada && !situacaoNormalizada.includes('normal')) situacoes.push(situacaoTexto);
+                    if (!situacoes.length) situacoes.push('Normal');
+                    return {
+                        situacoes,
+                        continuidadeInterrompida: situacoes.some(item => item.toLocaleLowerCase('pt-BR').includes('continuidade interrompida'))
+                    };
+                };
                 const normalizarNomeCliente = nome => String(nome || '')
                     .normalize('NFD')
                     .replace(/[\u0300-\u036f]/g, '')
@@ -705,13 +790,26 @@ const CHAMADOS_STATUS_FECHADOS = ['Resolvido','Encerrado','Cancelado'];
                     if (nomeCliente && licencas > 0) licencasPorCliente.set(`nome:${nomeCliente}`, licencas);
                 });
                 clientes = clientes.map(c => {
-                    const idApi = c.ID_CLIENTE || c.ID;
+                    // Na fonte mesa, ID é o ID Cliente API usado pela tela de uso_clientes.php.
+                    const idApi = fonte === 'mesa'
+                        ? (c.ID || c.ID_CLIENTE_API || c.ID_CLIENTE)
+                        : (c.ID_CLIENTE_API || c.ID_CLIENTE || c.ID);
                     const st = (c.STATUS_IMPLANTACAO || '').trim().toUpperCase();
                     const registroImplantacao = implantacaoPorCliente.get(String(idApi)) || {};
+                    const idChaves = [c.ID_CLIENTE_API, c.ID_CLIENTE, c.ID, idApi]
+                        .map(valor => String(valor || '').trim())
+                        .filter(Boolean);
+                    const nomeClienteChave = normalizarChaveCliente(c.FANTASIA || c.RAZAOSOCIAL);
+                    const serialCliente = normalizarChaveCliente(c.SERIAL);
+                    const situacaoApi = (serialCliente ? situacaoPorSerial.get(serialCliente) : null)
+                        || (nomeClienteChave ? situacaoPorNome.get(nomeClienteChave) : null)
+                        || idChaves.map(id => situacaoPorCliente.get(id)).find(Boolean)
+                        || {};
                     const nomeCliente = normalizarNomeCliente(c.FANTASIA || c.RAZAOSOCIAL);
                     const licencasApi = licencasPorCliente.get(String(idApi))
                         ?? licencasPorCliente.get(`nome:${nomeCliente}`)
                         ?? obterNumeroLicencas(c);
+                    const situacaoCliente = calcularSituacaoCliente(c, registroImplantacao, situacaoApi);
                     return {
                         ...c,
                         ID_CLIENTE: idApi,
@@ -725,6 +823,8 @@ const CHAMADOS_STATUS_FECHADOS = ['Resolvido','Encerrado','Cancelado'];
                         RECURSOS: c.RECURSOS || registroImplantacao.RECURSOS || '',
                         NUVEM: c.NUVEM || ((c.SERVIDOR && c.SERVIDOR.toUpperCase() !== 'LOCAL') ? 'T' : 'F'),
                         NUM_LICENCAS: licencasApi,
+                        SITUACAO: situacaoCliente.situacoes,
+                        CONTINUIDADE_INTERROMPIDA: situacaoCliente.continuidadeInterrompida,
                         STATUS_IMPLANTACAO: st || 'OUTROS',
                     };
                 });
@@ -1314,8 +1414,14 @@ async function abrirModalCadastroCliente(nome, vendedor, servidor, idClienteApi,
         document.getElementById('cadastroVendedor').value = detalhes.VENDEDOR || vendedor || '';
         document.getElementById('cadastroServidor').value = detalhes.SERVIDOR || servidor || '';
         document.getElementById('cadastroDataInicio').value = String(detalhes.DATA_INICIO || detalhes.DATACAD || dataInicio || new Date().toISOString()).slice(0, 10);
-        const totalLicencas = Number(detalhes.NUMLIC || 0) + Number(detalhes.NUMLIC_GPT || 0);
-        document.getElementById('cadastroNumLicencas').value = Number.isFinite(totalLicencas) ? totalLicencas : (numLicencas || 0);
+        const licencasDetalhe = detalhes.NUM_LICENCAS ?? detalhes.NUM_LICENCIAS ?? detalhes.LICENCAS;
+        const licencasFonte = licencasDetalhe !== null && licencasDetalhe !== undefined && String(licencasDetalhe).trim() !== ''
+            ? licencasDetalhe
+            : (numLicencas !== null && numLicencas !== undefined && String(numLicencas).trim() !== ''
+                ? numLicencas
+                : obterNumeroLicencas(detalhes));
+        const totalLicencas = Number(licencasFonte);
+        document.getElementById('cadastroNumLicencas').value = Number.isFinite(totalLicencas) ? totalLicencas : 0;
         document.getElementById('cadastroPlano').value = normalizarPlanoCadastroGP(detalhes.PLANO || plano);
         preencherRecursosCadastroGP(detalhes.RECURSOS || recursos || detalhes.PLANO || plano || '');
         document.getElementById('cadastroSerial').value = detalhes.SERIAL || serial || '';

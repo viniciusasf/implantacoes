@@ -1290,7 +1290,7 @@ body, html {
                                     data-id-cliente="<?= (int)$c['id_cliente'] ?>"
                                     data-cliente="<?= htmlspecialchars($c['fantasia'], ENT_QUOTES, 'UTF-8') ?>"
                                     data-tem-uf="<?= !empty($c['uf']) ? '1' : '0' ?>"
-                                    title="<?= empty($c['cnpj']) ? 'Cadastre o CNPJ para consultar' : 'Consultar Sintegra e Simples/SIMEI' ?>"
+                                    title="<?= empty($c['cnpj']) ? 'Cadastre o CNPJ para consultar' : 'Consultar regime fiscal e inscrições estaduais' ?>"
                                     <?= empty($c['cnpj']) ? 'disabled' : '' ?>>
                                 <i class="bi bi-search"></i>
                             </button>
@@ -1489,7 +1489,7 @@ body, html {
                                                     data-id-cliente="<?= (int)$c['id_cliente'] ?>"
                                                     data-cliente="<?= htmlspecialchars($c['fantasia'], ENT_QUOTES, 'UTF-8') ?>"
                                                     data-tem-uf="<?= !empty($c['uf']) ? '1' : '0' ?>"
-                                                    title="<?= empty($c['cnpj']) ? 'Cadastre o CNPJ para consultar' : 'Consultar Sintegra e Simples/SIMEI' ?>"
+                                                    title="<?= empty($c['cnpj']) ? 'Cadastre o CNPJ para consultar' : 'Consultar regime fiscal e inscrições estaduais' ?>"
                                                     <?= empty($c['cnpj']) ? 'disabled' : '' ?>>
                                                 <i class="bi bi-search"></i>
                                             </button>
@@ -3827,7 +3827,7 @@ body, html {
             </div>
             <div class="modal-body p-4">
                 <div class="alert alert-info py-2 small" id="sintegraCustoAviso">
-                    A primeira consulta consome 2 créditos com UF cadastrada ou 3 créditos sem UF. Consultas bem-sucedidas ficam em cache nesta sessão por 24 horas.
+                    Consulta realizada pelo CNPJá. A API exige uma chave e usa a cota mensal da organização; resultados ficam em cache nesta sessão por 24 horas.
                 </div>
                 <div class="alert alert-info" id="sintegraConsultaStatus" role="status" aria-live="polite">
                     Preparando consulta...
@@ -3855,7 +3855,7 @@ body, html {
                         </div>
                     </div>
                     <div class="alert alert-warning py-2 small">
-                        A consulta Simples/SIMEI não identifica Lucro Presumido ou Lucro Real. A API Sintegra também não informa esses regimes.
+                        O regime e as inscrições estaduais são consultados no CNPJá. A consulta depende da cota disponível na organização.
                     </div>
                     <h6 class="fw-bold mt-4">Inscrições Estaduais</h6>
                     <div id="sintegraInscricoes" class="d-grid gap-2"></div>
@@ -3952,10 +3952,10 @@ body, html {
             : null;
 
         document.getElementById('sintegraCnpj').textContent = resposta.cnpj || '—';
-        document.getElementById('sintegraUf').textContent = resposta.uf_consultada === 'BR' ? 'Todas as UFs' : (resposta.uf_consultada || '—');
+        document.getElementById('sintegraUf').textContent = resposta.uf_consultada === 'ALL' ? 'Todas as UFs' : (resposta.uf_consultada || '—');
         document.getElementById('sintegraRazaoSocial').textContent = dadosSintegra
             ? valorExibicao(dadosSintegra.razao_social || dadosSintegra.nome_empresarial)
-            : 'Consulta Sintegra indisponível';
+            : 'Consulta CNPJá indisponível';
         document.getElementById('sintegraAtualizadoEm').textContent = dadosSimples
             ? valorExibicao(dadosSimples.atualizado_em || dadosSimples.consultado_em)
             : 'Consulta Simples/SIMEI indisponível';
@@ -3964,7 +3964,10 @@ body, html {
         const simei = dadosSimples && dadosSimples.simei;
         const regime = document.getElementById('sintegraRegime');
         const detalhe = document.getElementById('sintegraSimplesDetalhe');
-        if (simei && simei.optante === true) {
+        const regimeApi = dadosSimples && dadosSimples.regime;
+        if (regimeApi && regimeApi.descricao) {
+            regime.textContent = regimeApi.descricao;
+        } else if (simei && simei.optante === true) {
             regime.textContent = 'Optante pelo SIMEI (MEI)';
         } else if (simples && simples.optante === true) {
             regime.textContent = 'Optante pelo Simples Nacional';
@@ -3974,7 +3977,7 @@ body, html {
             regime.textContent = 'Enquadramento não informado pela fonte';
         }
         detalhe.textContent = simei
-            ? `SIMEI: ${valorExibicao(simei.optante)}${simei.data_opcao ? ` · Opção: ${simei.data_opcao}` : ''}`
+            ? `Simples Nacional: ${valorExibicao(simples && simples.optante)} · SIMEI: ${valorExibicao(simei.optante)}${simei.data_opcao ? ` · Opção: ${simei.data_opcao}` : ''}`
             : '';
 
         if (dadosSintegra) {
@@ -3984,7 +3987,7 @@ body, html {
             const erro = document.createElement('div');
             erro.className = 'text-warning small';
             erro.textContent = resposta.sintegra && resposta.sintegra.erro
-                ? `Falha na consulta Sintegra: ${resposta.sintegra.erro}`
+                ? `Falha na consulta de inscrições estaduais: ${resposta.sintegra.erro}`
                 : 'Não foi possível obter as inscrições estaduais.';
             inscritosBox.appendChild(erro);
         }
@@ -4002,7 +4005,7 @@ body, html {
         } else {
             statusBox.textContent = resposta.cache_sessao
                 ? 'Resultado reutilizado do cache da sessão (válido por até 24 horas).'
-                : 'Consulta concluída.';
+                : `Consulta concluída pela fonte ${resposta.fonte || 'integrada'}.`;
         }
     }
 
@@ -4012,12 +4015,10 @@ body, html {
         const idSolicitacao = ++solicitacaoAtual;
 
         document.getElementById('sintegraNomeCliente').textContent = button.dataset.cliente || 'Cliente';
-        document.getElementById('sintegraCustoAviso').textContent = button.dataset.temUf === '1'
-            ? 'Primeira consulta: 2 créditos (1 Sintegra na UF cadastrada + 1 Simples/SIMEI). Resultado em cache nesta sessão por 24 horas.'
-            : 'Primeira consulta: 3 créditos (2 Sintegra em todas as UFs + 1 Simples/SIMEI). Resultado em cache nesta sessão por 24 horas.';
+        document.getElementById('sintegraCustoAviso').textContent = 'Consulta CNPJá: consome a cota mensal da organização conforme os dados retornados (regime e inscrições estaduais). O plano Free inclui 100 consultas em tempo real e 1.000 em cache por mês. Resultado fica em cache nesta sessão por 24 horas.';
         resultsBox.classList.add('d-none');
         statusBox.className = 'alert alert-info';
-        statusBox.textContent = 'Consultando Sintegra e Simples/SIMEI...';
+        statusBox.textContent = 'Consultando regime fiscal e inscrições estaduais no CNPJá...';
         inscritosBox.replaceChildren();
         bootstrap.Modal.getOrCreateInstance(modal).show();
 
