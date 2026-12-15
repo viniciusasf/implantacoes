@@ -107,6 +107,11 @@ require_once __DIR__ . '/header.php';
                         <i class="bi bi-chat-square-text me-1"></i>Acompanhamento
                     </button>
                 </li>
+                                <li class="nav-item" role="presentation">
+                                    <button class="nav-link fw-bold" id="aba-implantacao-valida-tab" data-bs-toggle="tab" data-bs-target="#aba-implantacao-valida" type="button" role="tab" aria-controls="aba-implantacao-valida" aria-selected="false">
+                                        <i class="bi bi-check-square me-1"></i>Implantação validação
+                                    </button>
+                                </li>
             </ul>
             <div class="tab-content">
                 <div class="tab-pane fade show active" id="aba-acesso" role="tabpanel" aria-labelledby="aba-acesso-tab">
@@ -153,6 +158,20 @@ require_once __DIR__ . '/header.php';
                         </table>
                     </div>
                 </div>
+                                <div class="tab-pane fade" id="aba-implantacao-valida" role="tabpanel" aria-labelledby="aba-implantacao-valida-tab">
+                                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 px-4 py-3">
+                                        <p id="implante-valida-status" class="small text-muted mb-0" aria-live="polite">Abra esta guia para carregar os clientes com status de validação.</p>
+                                        <button type="button" class="btn btn-outline-primary btn-sm" id="btn-atualizar-implante-valida"><i class="bi bi-arrow-clockwise me-1"></i>Atualizar</button>
+                                    </div>
+                                    <div class="table-responsive">
+                                        <table class="table table-hover align-middle mb-0">
+                                            <thead><tr style="background:var(--bg-body);font-size:.72rem;text-transform:uppercase;color:var(--text-muted)">
+                                                <th class="px-4 py-3">Cliente</th><th>ID API</th><th>Status</th><th>Último Acesso</th><th>Situação</th><th>Detalhes</th>
+                                            </tr></thead>
+                                            <tbody id="uso-clientes-implante-valida"><tr><td colspan="6" class="text-center py-4 text-muted">Abra a guia para consultar os clientes com validação.</td></tr></tbody>
+                                        </table>
+                                    </div>
+                                </div>
             </div>
         </div>
     </div>
@@ -333,6 +352,7 @@ require_once __DIR__ . '/header.php';
     const btnAcompanhamento = document.getElementById('btn-atualizar-acompanhamentos');
     let acompanhamentosCarregados = false;
     let carregandoAcompanhamentos = false;
+    let forcarAcompanhamentosPendente = false;
     const status = document.getElementById('uso-status');
     const btn = document.getElementById('btn-atualizar-uso');
     const icoBtn = document.getElementById('ico-atualizar-uso');
@@ -401,12 +421,20 @@ require_once __DIR__ . '/header.php';
             tbodyAcompanhamento.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-muted">Carregando a lista de clientes. Tente novamente em instantes.</td></tr>';
             return;
         }
-        const ids = [...new Set(clientesUsoAtual.map(cliente => String(cliente.id_cliente_api || '').trim()).filter(id => /^\d+$/.test(id)))];
+        if (promessaImplantesValida) {
+            await promessaImplantesValida;
+        } else if (!implantacoesCarregadas) {
+            await carregarImplantesValida(false, false);
+        }
+        const clientesParaAcompanhamento = clientesUsoAtual.filter(cliente => {
+            const id = String(cliente.id_cliente_api || '').trim();
+            return /^\d+$/.test(id) && !idsClientesValidacao.has(id);
+        });
+        const ids = [...new Set(clientesParaAcompanhamento.map(cliente => String(cliente.id_cliente_api || '').trim()))];
         if (!ids.length) {
             acompanhamentosCarregados = false;
-            tbodyAcompanhamento.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-muted">Nenhum cliente possui ID API válido.</td></tr>';
-            statusAcompanhamento.textContent = 'Não há clientes com ID API para consultar.';
-            acompanhamentosCarregados = false;
+            tbodyAcompanhamento.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-muted">Nenhum cliente disponível para acompanhamento.</td></tr>';
+            statusAcompanhamento.textContent = 'Não há clientes fora da guia Implantação validação para consultar.';
             return;
         }
         carregandoAcompanhamentos = true;
@@ -420,7 +448,7 @@ require_once __DIR__ . '/header.php';
             const json = await response.json();
             if (!response.ok || !json.sucesso) throw new Error(json.erro || 'Não foi possível carregar os acompanhamentos.');
             const dadosPorId = json.dados || {};
-            const linhas = clientesUsoAtual.filter(cliente => /^\d+$/.test(String(cliente.id_cliente_api || ''))).map(cliente => {
+            const linhas = clientesParaAcompanhamento.map(cliente => {
                 const id = String(cliente.id_cliente_api);
                 const leituraDisponivel = Object.prototype.hasOwnProperty.call(dadosPorId, id);
                 const ultimo = leituraDisponivel ? obterMaisRecente(dadosPorId[id]) : null;
@@ -434,6 +462,7 @@ require_once __DIR__ . '/header.php';
             const semResposta = Array.isArray(json.ids_sem_dados) ? json.ids_sem_dados.length : 0;
             statusAcompanhamento.textContent = `Ordenado pelo contato mais recente · ${linhas.filter(linha => linha.ultimo).length.toLocaleString('pt-BR')} com acompanhamento${semResposta ? ` · ${semResposta.toLocaleString('pt-BR')} sem leitura disponível` : ''} · ${json.origem === 'cache' ? 'cache' : 'API'} · ${json.gerado_em || ''}`;
             acompanhamentosCarregados = true;
+            forcarAcompanhamentosPendente = false;
         } catch (error) {
             statusAcompanhamento.textContent = error.message || 'Falha ao carregar os acompanhamentos.';
             tbodyAcompanhamento.innerHTML = '<tr><td colspan="5" class="text-center py-4 text-danger">Não foi possível carregar os acompanhamentos. Tente atualizar novamente.</td></tr>';
@@ -442,8 +471,18 @@ require_once __DIR__ . '/header.php';
             btnAcompanhamento.disabled = false;
         }
     }
-    document.getElementById('aba-acompanhamento-tab').addEventListener('shown.bs.tab', () => carregarAcompanhamentos());
+    document.getElementById('aba-acompanhamento-tab').addEventListener('shown.bs.tab', () => {
+        carregarAcompanhamentos(forcarAcompanhamentosPendente);
+    });
     btnAcompanhamento.addEventListener('click', () => carregarAcompanhamentos(true));
+    // Nova guia: Implantação validação
+    const tbodyImplanteValida = document.getElementById('uso-clientes-implante-valida');
+    const statusImplanteValida = document.getElementById('implante-valida-status');
+    const btnAtualizarImplanteValida = document.getElementById('btn-atualizar-implante-valida');
+    let implantacoesCarregadas = false;
+    let carregandoImplantes = false;
+    let promessaImplantesValida = null;
+    let idsClientesValidacao = new Set();
     const findSerial = value => {
         if (!value || typeof value !== 'object') return '';
         for (const [key, item] of Object.entries(value)) {
@@ -721,7 +760,15 @@ require_once __DIR__ . '/header.php';
                 badgeOrigem.style.background = json.origem === 'cache' ? 'var(--success-light)' : 'var(--primary-light)';
                 badgeOrigem.style.color = json.origem === 'cache' ? 'var(--success)' : 'var(--primary)';
             }
-            if (document.getElementById('aba-acompanhamento').classList.contains('active')) carregarAcompanhamentos();
+            if (forcar) {
+                acompanhamentosCarregados = false;
+                forcarAcompanhamentosPendente = true;
+                implantacoesCarregadas = false;
+            }
+            await carregarImplantesValida(false, somenteCache);
+            if (document.getElementById('aba-acompanhamento').classList.contains('active')) {
+                carregarAcompanhamentos(forcar || forcarAcompanhamentosPendente);
+            }
         } catch (error) {
             if (somenteCache && error.status === 404) {
                 status.textContent = 'Ainda não há uma consulta salva. Clique em Atualizar para buscar os dados.';
@@ -743,7 +790,7 @@ require_once __DIR__ . '/header.php';
         }
     }
     btn.addEventListener('click', () => carregar(true, false));
-    [tbodyAcesso, tbodyContato, tbodyContinuidade].forEach(tbody => tbody.addEventListener('click', async event => {
+    [tbodyAcesso, tbodyContato, tbodyContinuidade, tbodyImplanteValida].forEach(tbody => tbody.addEventListener('click', async event => {
         const button = event.target.closest('.btn-detalhes-uso');
         if (!button) return;
         const modalEl = document.getElementById('modalDetalhesUso');
@@ -763,9 +810,17 @@ require_once __DIR__ . '/header.php';
             const countLabel = value => value === null || value === undefined || value === '' ? '-' : Number(value).toLocaleString('pt-BR');
             const latest = lastAccess(data);
             const latestText = latest ? new Intl.DateTimeFormat('pt-BR',{dateStyle:'short',timeStyle:'short'}).format(latest) : 'Sem acesso no per\u00edodo';
-            const latestCell = button.closest('tr')?.children[1];
-            if (latestCell) latestCell.textContent = latestText;
-            updateAccessRowLevel(latestCell?.closest('tr'), latest);
+            const row = button.closest('tr');
+            const sourceTbody = button.closest('tbody');
+            if (sourceTbody === tbodyAcesso) {
+                const latestCell = row?.children[1];
+                if (latestCell) latestCell.textContent = latestText;
+                updateAccessRowLevel(row, latest);
+            } else if (sourceTbody === tbodyImplanteValida) {
+                const latestCell = row?.children[3];
+                if (latestCell) latestCell.textContent = latestText;
+                updateAccessRowLevel(row, latest);
+            }
             acessosAtualizados.set(String(button.dataset.idApi), latest);
             atualizarDashboardUso();
             const utilizationRecord = data.utilizacao_mesa && typeof data.utilizacao_mesa === 'object' ? data.utilizacao_mesa : {};
@@ -905,6 +960,101 @@ require_once __DIR__ . '/header.php';
             body.innerHTML = `<div class="gp-usage-state is-error"><span class="gp-usage-state-icon"><i class="bi bi-exclamation-triangle"></i></span><strong>N\u00e3o foi poss\u00edvel carregar o uso</strong><span>${esc(error.message || 'Tente novamente em instantes.')}</span></div>`;
         }
     }));
+    async function carregarImplantesValida(forcar = false, somenteCache = false) {
+        if (carregandoImplantes) return promessaImplantesValida;
+        if (!forcar && implantacoesCarregadas) return;
+        statusImplanteValida.textContent = somenteCache ? 'Carregando última leitura salva…' : 'Carregando clientes com validação...';
+        tbodyImplanteValida.innerHTML = '<tr><td colspan="6" class="text-center py-4"><span class="spinner-border spinner-border-sm text-primary me-2" role="status"></span>Carregando dados...</td></tr>';
+        carregandoImplantes = true;
+        if (btnAtualizarImplanteValida) btnAtualizarImplanteValida.disabled = true;
+        promessaImplantesValida = (async () => {
+            try {
+                const parametros = new URLSearchParams({endpoint:'implantacoes'});
+                if (forcar) parametros.set('forcar', '1');
+                if (somenteCache) parametros.set('somente_cache', '1');
+                const response = await fetch(`api_gestaopro_bridge.php?${parametros.toString()}`, {cache:'no-store',headers:{'Accept':'application/json','X-Requested-With':'XMLHttpRequest'}});
+                const json = await response.json();
+                if (!response.ok || !json.sucesso) {
+                    const erro = new Error(json.erro || 'Não foi possível carregar os dados de implantação.');
+                    erro.status = response.status;
+                    throw erro;
+                }
+                const ID_RESPONSAVEL_VALIDACAO = 53;
+                const clientes = Array.isArray(json.dados?.clientes) ? json.dados.clientes : [];
+                const clientesValidacao = clientes
+                    .filter(c => {
+                        const statusImp = String(c.STATUS_IMPLANTACAO || c.status || '').trim().toUpperCase();
+                        const idResponsavel = Number(c.ID_RESPONSAVEL ?? c.id_responsavel ?? c.ID_VENDEDOR2 ?? c.id_vendedor2);
+                        return statusImp === 'VALIDACAO' && idResponsavel === ID_RESPONSAVEL_VALIDACAO;
+                    })
+                    .sort((a, b) => String(a.FANTASIA || a.RAZAOSOCIAL || a.fantasia || '').localeCompare(String(b.FANTASIA || b.RAZAOSOCIAL || b.fantasia || ''), 'pt-BR'));
+                idsClientesValidacao = new Set(
+                    clientesValidacao
+                        .map(c => String(c.ID_CLIENTE || c.ID_CLIENTE_API || c.id_cliente_api || '').trim())
+                        .filter(Boolean)
+                );
+                implantacoesCarregadas = true;
+                if (forcar && acompanhamentosCarregados) {
+                    acompanhamentosCarregados = false;
+                }
+                if (clientesValidacao.length === 0) {
+                    tbodyImplanteValida.innerHTML = '<tr><td colspan="6" class="text-center py-4 text-muted">Nenhum cliente com status de validação encontrado.</td></tr>';
+                    statusImplanteValida.textContent = `Nenhum cliente com status de validação · ${json.origem === 'cache' ? 'cache' : 'API'}${json.gerado_em ? ` · ${json.gerado_em}` : ''}`;
+                    return;
+                }
+                const usoPorId = new Map(clientesUsoAtual.map(u => [String(u.id_cliente_api || ''), u]));
+                tbodyImplanteValida.innerHTML = clientesValidacao.map(cliente => {
+                    const fantasia = cliente.FANTASIA || cliente.RAZAOSOCIAL || cliente.fantasia || 'Cliente';
+                    const idApi = String(cliente.ID_CLIENTE || cliente.ID_CLIENTE_API || cliente.id_cliente_api || '').trim();
+                    const statusImp = String(cliente.STATUS_IMPLANTACAO || cliente.status || 'VALIDACAO').trim();
+                    const usoCliente = idApi ? usoPorId.get(idApi) : null;
+                    const ultimoAcessoData = usoCliente
+                        ? (acessosAtualizados.has(idApi) ? acessosAtualizados.get(idApi) : lastAccess(usoCliente.dados))
+                        : null;
+                    const ultimoAcessoTexto = usoCliente
+                        ? formatLastAccess(ultimoAcessoData)
+                        : 'Não monitorado localmente';
+                    const rowClass = usoCliente ? accessRowLevel(ultimoAcessoData) : '';
+                    const situacoes = [];
+                    if (usoCliente) {
+                        const classificacao = situacaoCliente(usoCliente);
+                        if (classificacao.dduBloqueado) situacoes.push({label:'Sistema bloqueado', className:'uso-situacao-bloqueado', icon:'bi-lock-fill'});
+                        if (classificacao.continuidadeInterrompida) situacoes.push({label:'Continuidade interrompida', className:'uso-situacao-interrompida', icon:'bi-pause-circle-fill'});
+                        if (classificacao.financeiroAtrasado) situacoes.push({label:'Financeiro atrasado', className:'uso-situacao-financeiro', icon:'bi-receipt'});
+                    } else if (cliente.DDU !== null && cliente.DDU !== undefined && String(cliente.DDU).trim() !== '' && Number(cliente.DDU) === -1) {
+                        situacoes.push({label:'Sistema bloqueado', className:'uso-situacao-bloqueado', icon:'bi-lock-fill'});
+                    }
+                    if (!situacoes.length) situacoes.push({label:'Normal', className:'uso-situacao-normal', icon:'bi-check-circle-fill'});
+                    const situacaoBadge = `<div class="d-flex flex-wrap gap-1">${situacoes.map(s => `<span class="uso-situacao-badge ${s.className}"><i class="bi ${s.icon}"></i>${esc(s.label)}</span>`).join('')}</div>`;
+                    const acoesHtml = /^\d+$/.test(idApi)
+                        ? `<div class="d-flex flex-wrap gap-1">
+                            <a class="btn btn-sm btn-outline-success" href="https://interno.gestaopro.srv.br/?cliente=${encodeURIComponent(idApi)}&aba=implantacao" target="_blank" rel="noopener noreferrer" title="Abrir no GestãoPro"><i class="bi bi-box-arrow-up-right me-1"></i>Abrir</a>
+                            <button type="button" class="btn btn-sm btn-outline-primary btn-detalhes-uso" data-id-api="${esc(idApi)}" data-cliente="${esc(fantasia)}"><i class="bi bi-activity me-1"></i>Uso</button>
+                        </div>`
+                        : '<span class="text-muted">-</span>';
+                    return `<tr class="${rowClass}"><td class="px-4 fw-semibold">${esc(fantasia)}</td><td>${esc(idApi || '-')}</td><td><span class="uso-situacao-badge uso-situacao-interrompida"><i class="bi bi-check-square"></i>${esc(statusImp)}</span></td><td>${esc(ultimoAcessoTexto)}</td><td>${situacaoBadge}</td><td>${acoesHtml}</td></tr>`;
+                }).join('');
+                statusImplanteValida.textContent = `Clientes com validação · ${clientesValidacao.length.toLocaleString('pt-BR')} · ${json.origem === 'cache' ? 'cache' : 'API'}${json.gerado_em ? ` · ${json.gerado_em}` : ''}`;
+            } catch (error) {
+                if (somenteCache && error.status === 404) {
+                    statusImplanteValida.textContent = 'Ainda não há uma consulta salva. Clique em Atualizar para buscar os dados.';
+                    tbodyImplanteValida.innerHTML = '<tr><td colspan="6" class="text-center py-4 text-muted">Nenhum resultado em cache.</td></tr>';
+                } else {
+                    statusImplanteValida.textContent = error.message || 'Falha ao carregar os clientes com validação.';
+                    tbodyImplanteValida.innerHTML = '<tr><td colspan="6" class="text-center py-4 text-danger">Não foi possível carregar os clientes com validação. Tente atualizar novamente.</td></tr>';
+                }
+            } finally {
+                carregandoImplantes = false;
+                promessaImplantesValida = null;
+                if (btnAtualizarImplanteValida) btnAtualizarImplanteValida.disabled = false;
+            }
+        })();
+        return promessaImplantesValida;
+    }
+    document.getElementById('aba-implantacao-valida-tab').addEventListener('shown.bs.tab', () => carregarImplantesValida());
+    if (btnAtualizarImplanteValida) {
+        btnAtualizarImplanteValida.addEventListener('click', () => carregarImplantesValida(true, false));
+    }
     carregar(false, true);
 })();
 </script>

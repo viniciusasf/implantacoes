@@ -614,7 +614,7 @@ const CHAMADOS_STATUS_FECHADOS = ['Resolvido','Encerrado','Cancelado'];
 
     // ── KPIs ───────────────────────────────────────────────────────────────────
     function atualizarKPIs(lista){
-        document.getElementById('kpi-andamento').textContent = lista.filter(r=>r.STATUS_IMPLANTACAO==='ANDAMENTO' || r.STATUS_IMPLANTACAO==='VALIDACAO').length;
+        document.getElementById('kpi-andamento').textContent = lista.filter(r=>r.STATUS_IMPLANTACAO==='ANDAMENTO' || r.STATUS_IMPLANTACAO==='VALIDACAO' || r.STATUS_SEM_INFORMACAO).length;
         document.getElementById('kpi-clienteok').textContent = lista.filter(r=>r.STATUS_IMPLANTACAO==='CLIENTE.OK').length;
         document.getElementById('kpi-aguardando').textContent= lista.filter(r=>r.STATUS_IMPLANTACAO==='AGUARD.CLI' || r.STATUS_IMPLANTACAO==='RISCO CANC').length;
         const totalLicencas = lista.reduce((total, cliente) => {
@@ -825,6 +825,7 @@ const CHAMADOS_STATUS_FECHADOS = ['Resolvido','Encerrado','Cancelado'];
                         NUM_LICENCAS: licencasApi,
                         SITUACAO: situacaoCliente.situacoes,
                         CONTINUIDADE_INTERROMPIDA: situacaoCliente.continuidadeInterrompida,
+                        STATUS_SEM_INFORMACAO: !st || st === '-' || st === '—',
                         STATUS_IMPLANTACAO: st || 'OUTROS',
                     };
                 });

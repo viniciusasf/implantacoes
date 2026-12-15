@@ -474,7 +474,7 @@ $dadosImportacaoChamados = $chamados[0]['data_importacao'] ?? null;
 ?>
 <nav class="report-nav noprint" aria-label="Navegacao do relatorio">
     <div class="mx-auto max-w-6xl px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
-        <p class="font-semibold">GestaoPRO <span class="muted font-normal">&middot; Implanta</span></p>
+        <p class="font-semibold">GestaoPRO <span class="muted font-normal">&middot; Implantações</span></p>
         <div class="flex flex-wrap items-center gap-2">
             <a class="nav-link" href="#resumo">Resumo</a>
             <a class="nav-link" href="#treinamentos">Treinamentos</a>
@@ -489,7 +489,7 @@ $dadosImportacaoChamados = $chamados[0]['data_importacao'] ?? null;
     <section id="resumo" aria-labelledby="titulo-relatorio" class="space-y-6">
         <div class="flex flex-wrap items-start justify-between gap-4">
             <div>
-                <p class="muted text-sm">Encerramento da implantacao &middot; Cliente #<?= (int) $idCliente ?></p>
+                <p class="muted text-sm">Encerramento da implantacao &middot; Cliente #<?= relatorioEncerramentoEsc($idClienteApi !== '' ? $idClienteApi : '—') ?></p>
                 <h1 id="titulo-relatorio" class="text-3xl sm:text-4xl font-bold tracking-tight"><?= relatorioEncerramentoEsc($cliente['fantasia']) ?></h1>
                 <p class="muted text-sm mt-1">Emitido em <?= $dataEmissao->format('d/m/Y H:i') ?> &middot; Periodo: <?= $inicio ? $inicio->format('d/m/Y') : 'inicio nao informado' ?> a <?= $fim ? $fim->format('d/m/Y') : ($implantacaoAtiva ? 'em andamento' : 'data atual') ?></p>
             </div>
@@ -514,7 +514,7 @@ $dadosImportacaoChamados = $chamados[0]['data_importacao'] ?? null;
 
         <div class="card rounded-xl p-5 sm:p-6">
             <div class="flex flex-wrap items-end justify-between gap-2">
-                <h2 class="text-lg font-semibold"><?= $contagemTreinamentos['realizados'] ?> de <?= $contagemTreinamentos['planejados'] ?> treinamentos realizados no período</h2>
+                <h2 class="text-lg font-semibold"><?= $contagemTreinamentos['realizados'] ?> de <?= $contagemTreinamentos['planejados'] ?> treinamentos agendados no período</h2>
                 <p class="muted text-sm"><?= $taxaRealizacao !== null ? number_format($taxaRealizacao, 1, ',', '.') . '% de realizacao' : 'Sem treinamentos no periodo' ?></p>
             </div>
             <div class="segments mt-4" role="img" aria-label="<?= (int) $contagemTreinamentos['realizados'] ?> realizados, <?= (int) $contagemTreinamentos['nao_realizados'] ?> nao realizados e <?= (int) $contagemTreinamentos['pendentes'] ?> pendentes, de <?= (int) $contagemTreinamentos['planejados'] ?> treinamentos">
@@ -585,7 +585,7 @@ $dadosImportacaoChamados = $chamados[0]['data_importacao'] ?? null;
                 <?php if ($contagemTreinamentos['fora_periodo'] || $contagemTreinamentos['sem_data']): ?><p class="muted text-xs mt-2">Tambem ha <?= (int) $contagemTreinamentos['fora_periodo'] ?> sessoes fora do periodo e <?= (int) $contagemTreinamentos['sem_data'] ?> sem data; elas nao entram nas taxas.</p><?php endif; ?>
             </div>
             <div class="card rounded-xl p-5 lg:col-span-3">
-                <h3 class="font-semibold mb-4">Historico de sessoes</h3>
+                <h3 class="font-semibold mb-4">Historico de sessões</h3>
                 <?php if (!$linhasTreinamentos): ?><p class="muted text-sm">Nenhuma sessao vinculada ao cliente.</p><?php else: ?>
                     <ol class="space-y-4">
                         <?php foreach (array_slice($linhasTreinamentos, 0, 4) as $linha):
@@ -666,7 +666,7 @@ $dadosImportacaoChamados = $chamados[0]['data_importacao'] ?? null;
         </div>
         <div class="grid lg:grid-cols-2 gap-6">
             <div class="card rounded-xl p-5">
-                <h3 class="font-semibold mb-3">Ultimas movimentacoes</h3>
+                <h3 class="font-semibold mb-3">Ultimas movimentações</h3>
                 <?php if (!$ultimasMovimentacoes): ?><p class="muted text-sm">Nao ha movimentacoes disponiveis na ultima leitura.</p><?php else: ?>
                     <ul class="divide-y line-b text-sm">
                         <?php foreach ($ultimasMovimentacoes as $chaveMovimentacao => $valorMovimentacao): ?><li class="flex justify-between gap-4 py-2.5"><span><?= relatorioEncerramentoEsc($ultimasLabels[$chaveMovimentacao] ?? ucfirst((string) $chaveMovimentacao)) ?></span><span class="font-semibold"><?= relatorioEncerramentoEsc(relatorioEncerramentoFormatarUso($valorMovimentacao)) ?></span></li><?php endforeach; ?>
@@ -674,7 +674,7 @@ $dadosImportacaoChamados = $chamados[0]['data_importacao'] ?? null;
                 <?php endif; ?>
             </div>
             <div class="card rounded-xl p-5">
-                <h3 class="font-semibold mb-3">Resumo do mes</h3>
+                <h3 class="font-semibold mb-3">Resumo do mês</h3>
                 <?php if (!$resumoMes): ?><p class="muted text-sm">Nao ha resumo mensal disponivel na ultima leitura.</p><?php else: ?>
                     <ul class="divide-y line-b text-sm">
                         <?php foreach ($resumoMes as $chaveMes => $valorMes): ?><li class="flex justify-between gap-4 py-2.5"><span><?= relatorioEncerramentoEsc($mesLabels[$chaveMes] ?? ucfirst((string) $chaveMes)) ?></span><span class="font-semibold"><?= relatorioEncerramentoEsc(relatorioEncerramentoFormatarUso($valorMes, true)) ?></span></li><?php endforeach; ?>
