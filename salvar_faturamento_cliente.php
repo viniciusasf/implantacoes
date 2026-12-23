@@ -23,6 +23,9 @@ if (!$idCliente || $idCliente < 1) {
 if (!$pdo->query("SHOW COLUMNS FROM clientes LIKE " . $pdo->quote('tipo_nf'))->fetch(PDO::FETCH_ASSOC)) {
     $pdo->exec("ALTER TABLE clientes ADD COLUMN `tipo_nf` VARCHAR(100) NULL DEFAULT NULL");
 }
+if (!$pdo->query("SHOW COLUMNS FROM clientes LIKE " . $pdo->quote('tipo_boleto'))->fetch(PDO::FETCH_ASSOC)) {
+    $pdo->exec("ALTER TABLE clientes ADD COLUMN `tipo_boleto` VARCHAR(255) NULL DEFAULT NULL");
+}
 
 $opcoes = ['Sim', "N\xC3\xA3o"];
 $lerOpcao = static function (string $campo) use ($opcoes): ?string {
@@ -54,12 +57,21 @@ if ($emitirNf === 'Sim') {
 }
 $tefConfigurado = $usarTef === 'Sim' ? $lerOpcao('tef_configurado') : null;
 $boletoConfigurado = $emitirBoleto === 'Sim' ? $lerOpcao('boleto_configurado') : null;
+$tipoBoleto = $emitirBoleto === 'Sim' && $boletoConfigurado === 'Sim'
+    ? trim((string) ($_POST['tipo_boleto'] ?? ''))
+    : null;
+if ($boletoConfigurado === 'Sim' && $tipoBoleto === '') {
+    responderFaturamento(400, ['success' => false, 'message' => 'Informe o banco / tipo do boleto configurado.']);
+}
+if ($tipoBoleto === '') {
+    $tipoBoleto = null;
+}
 
 try {
     $stmt = $pdo->prepare("UPDATE clientes
-        SET emitir_nf = ?, configurado = ?, tipo_nf = ?, emitir_boleto = ?, boleto_configurado = ?, usar_tef = ?, tef_configurado = ?
+        SET emitir_nf = ?, configurado = ?, tipo_nf = ?, emitir_boleto = ?, boleto_configurado = ?, tipo_boleto = ?, usar_tef = ?, tef_configurado = ?
         WHERE id_cliente = ? AND (data_fim IS NULL OR data_fim = '0000-00-00')");
-    $stmt->execute([$emitirNf, $configurado, $tipoNf, $emitirBoleto, $boletoConfigurado, $usarTef, $tefConfigurado, $idCliente]);
+    $stmt->execute([$emitirNf, $configurado, $tipoNf, $emitirBoleto, $boletoConfigurado, $tipoBoleto, $usarTef, $tefConfigurado, $idCliente]);
 
     if ($stmt->rowCount() === 0) {
         $check = $pdo->prepare("SELECT 1 FROM clientes WHERE id_cliente = ? AND (data_fim IS NULL OR data_fim = '0000-00-00')");

@@ -2,6 +2,7 @@
 date_default_timezone_set('America/Sao_Paulo');
 require_once 'config.php';
 require_once __DIR__ . '/ufs_brasil.php';
+require_once __DIR__ . '/gestaopro_json_store.php';
 
 // Migração compatível com instalações existentes: adiciona os campos de TEF uma única vez.
 foreach (['usar_tef', 'tef_configurado'] as $colunaTef) {
@@ -11,6 +12,9 @@ foreach (['usar_tef', 'tef_configurado'] as $colunaTef) {
 }
 if (!$pdo->query("SHOW COLUMNS FROM clientes LIKE " . $pdo->quote('tipo_nf'))->fetch(PDO::FETCH_ASSOC)) {
     $pdo->exec("ALTER TABLE clientes ADD COLUMN `tipo_nf` VARCHAR(100) NULL DEFAULT NULL");
+}
+if (!$pdo->query("SHOW COLUMNS FROM clientes LIKE " . $pdo->quote('tipo_boleto'))->fetch(PDO::FETCH_ASSOC)) {
+    $pdo->exec("ALTER TABLE clientes ADD COLUMN `tipo_boleto` VARCHAR(255) NULL DEFAULT NULL");
 }
 
 // 1. DEFINIR VARIÁVEIS COM VALORES PADRÃO
@@ -142,6 +146,14 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
     $tipo_nf = $emitir_nf === 'Sim' && in_array($_POST['tipo_nf'] ?? '', $tiposNfPermitidos, true) ? $_POST['tipo_nf'] : null;
     $emitir_boleto = in_array($_POST['emitir_boleto'] ?? '', ['Sim', "N\xC3\xA3o"], true) ? $_POST['emitir_boleto'] : null;
     $boleto_configurado = $emitir_boleto === 'Sim' && in_array($_POST['boleto_configurado'] ?? '', ['Sim', "N\xC3\xA3o"], true) ? $_POST['boleto_configurado'] : null;
+    $tipo_boleto = $emitir_boleto === 'Sim' && $boleto_configurado === 'Sim'
+        ? trim($_POST['tipo_boleto'] ?? '')
+        : '';
+    $tipo_boleto = $tipo_boleto !== '' ? $tipo_boleto : null;
+    if ($boleto_configurado === 'Sim' && $tipo_boleto === null) {
+        http_response_code(400);
+        exit('Informe o banco / tipo do boleto configurado.');
+    }
     $usar_tef = in_array($_POST['usar_tef'] ?? '', ['Sim', "N\xC3\xA3o"], true) ? $_POST['usar_tef'] : null;
     $tef_configurado = $usar_tef === 'Sim' && in_array($_POST['tef_configurado'] ?? '', ['Sim', "N\xC3\xA3o"], true) ? $_POST['tef_configurado'] : null;
 
@@ -174,7 +186,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             $stmt = $pdo->prepare("UPDATE `clientes` SET 
                 `fantasia`=?, `servidor`=?, `vendedor`=?, `telefone_ddd`=?, 
                 `data_inicio`=?, `data_fim`=?, `data_previsao_encerramento`=?, `id_cliente_api`=?, 
-                `emitir_nf`=?, `configurado`=?, `tipo_nf`=?, `emitir_boleto`=?, `boleto_configurado`=?, `usar_tef`=?, `tef_configurado`=?, `num_licencas`=?, `plano`=?, `anexo`=?, `chamados`=?, `recursos`=?, `link_videos`=?, `serial`=?, `cnpj`=?, `uf`=?
+                `emitir_nf`=?, `configurado`=?, `tipo_nf`=?, `emitir_boleto`=?, `boleto_configurado`=?, `tipo_boleto`=?, `usar_tef`=?, `tef_configurado`=?, `num_licencas`=?, `plano`=?, `anexo`=?, `chamados`=?, `recursos`=?, `link_videos`=?, `serial`=?, `cnpj`=?, `uf`=?
                 WHERE `id_cliente`=?");
             $stmt->execute([
                 $fantasia,
@@ -190,6 +202,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 $tipo_nf,
                 $emitir_boleto,
                 $boleto_configurado,
+                $tipo_boleto,
                 $usar_tef,
                 $tef_configurado,
                 $num_licencas,
@@ -213,8 +226,8 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             $stmt = $pdo->prepare("INSERT INTO `clientes` (
                 `fantasia`, `servidor`, `vendedor`, `telefone_ddd`, 
                 `data_inicio`, `data_fim`, `data_previsao_encerramento`, `id_cliente_api`,
-                `emitir_nf`, `configurado`, `tipo_nf`, `emitir_boleto`, `boleto_configurado`, `usar_tef`, `tef_configurado`, `num_licencas`, `plano`, `anexo`, `chamados`, `recursos`, `link_videos`, `serial`, `cnpj`, `uf`, `link_drive`
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                `emitir_nf`, `configurado`, `tipo_nf`, `emitir_boleto`, `boleto_configurado`, `tipo_boleto`, `usar_tef`, `tef_configurado`, `num_licencas`, `plano`, `anexo`, `chamados`, `recursos`, `link_videos`, `serial`, `cnpj`, `uf`, `link_drive`
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
             $stmt->execute([
                 $fantasia,
                 $servidor,
@@ -229,6 +242,7 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
                 $tipo_nf,
                 $emitir_boleto,
                 $boleto_configurado,
+                $tipo_boleto,
                 $usar_tef,
                 $tef_configurado,
                 $num_licencas,
@@ -390,6 +404,7 @@ $obterStatusFaturamento = static function (array $cliente): array {
         && ($nf !== 'Sim' || ($cliente['configurado'] ?? '') === 'Sim')
         && ($nf !== 'Sim' || !empty($cliente['tipo_nf']))
         && ($boleto !== 'Sim' || ($cliente['boleto_configurado'] ?? '') === 'Sim')
+        && ($boleto !== 'Sim' || ($cliente['boleto_configurado'] ?? '') !== 'Sim' || !empty($cliente['tipo_boleto']))
         && ($tef !== 'Sim' || ($cliente['tef_configurado'] ?? '') === 'Sim');
     $semEmissao = !$temConfiguracao && $informacoesCompletas;
 
@@ -436,29 +451,43 @@ function extrairIdClienteApi(array $cliente): string {
 
 // Buscar dados de uso do sistema em cache (da API GestãoPro)
 $uso_clientes_map = [];
+$erroLeituraJsonUso = '';
+$conteudo_cache_uso = null;
 $cache_uso_file = __DIR__ . '/logs/gp_cache_uso_30.json';
-if (file_exists($cache_uso_file)) {
-    $conteudo_cache_uso = @json_decode(file_get_contents($cache_uso_file), true);
-    if (!empty($conteudo_cache_uso['clientes']) && is_array($conteudo_cache_uso['clientes'])) {
-        foreach ($conteudo_cache_uso['clientes'] as $itemUso) {
-            $idApi = trim((string)($itemUso['id_cliente_api'] ?? ''));
-            if ($idApi !== '') {
-                $uso_clientes_map[$idApi] = $itemUso['dados'] ?? null;
-            }
-            $idCli = (int)($itemUso['id_cliente'] ?? 0);
-            if ($idCli > 0) {
-                $uso_clientes_map['id_' . $idCli] = $itemUso['dados'] ?? null;
-            }
-            $serialCad = strtoupper(trim((string)($itemUso['serial_cadastro'] ?? '')));
-            if ($serialCad !== '') {
-                $uso_clientes_map['serial_' . $serialCad] = $itemUso['dados'] ?? null;
-            }
-            if (!empty($itemUso['dados']['seriais']) && is_array($itemUso['dados']['seriais'])) {
-                foreach ($itemUso['dados']['seriais'] as $s) {
-                    $sUpper = strtoupper(trim((string)$s));
-                    if ($sUpper !== '') {
-                        $uso_clientes_map['serial_' . $sUpper] = $itemUso['dados'] ?? null;
-                    }
+try {
+    if (gpJsonSourceEnabled()) {
+        $importacaoUso = gpJsonFindImport(['endpoint' => 'uso', 'dias' => '30']);
+        if ($importacaoUso === null) {
+            $erroLeituraJsonUso = 'Não há JSON importado para a consulta geral de uso (endpoint=uso&dias=30).';
+        } else {
+            $conteudo_cache_uso = $importacaoUso['response']['dados'];
+        }
+    } elseif (file_exists($cache_uso_file)) {
+        $conteudo_cache_uso = @json_decode(file_get_contents($cache_uso_file), true);
+    }
+} catch (RuntimeException $e) {
+    $erroLeituraJsonUso = $e->getMessage();
+}
+
+if (!empty($conteudo_cache_uso['clientes']) && is_array($conteudo_cache_uso['clientes'])) {
+    foreach ($conteudo_cache_uso['clientes'] as $itemUso) {
+        $idApi = trim((string)($itemUso['id_cliente_api'] ?? ''));
+        if ($idApi !== '') {
+            $uso_clientes_map[$idApi] = $itemUso['dados'] ?? null;
+        }
+        $idCli = (int)($itemUso['id_cliente'] ?? 0);
+        if ($idCli > 0) {
+            $uso_clientes_map['id_' . $idCli] = $itemUso['dados'] ?? null;
+        }
+        $serialCad = strtoupper(trim((string)($itemUso['serial_cadastro'] ?? '')));
+        if ($serialCad !== '') {
+            $uso_clientes_map['serial_' . $serialCad] = $itemUso['dados'] ?? null;
+        }
+        if (!empty($itemUso['dados']['seriais']) && is_array($itemUso['dados']['seriais'])) {
+            foreach ($itemUso['dados']['seriais'] as $s) {
+                $sUpper = strtoupper(trim((string)$s));
+                if ($sUpper !== '') {
+                    $uso_clientes_map['serial_' . $sUpper] = $itemUso['dados'] ?? null;
                 }
             }
         }
@@ -1004,6 +1033,9 @@ body, html {
 </style>
 
 <div class="container-fluid px-lg-5 pt-4">
+    <?php if ($erroLeituraJsonUso !== ''): ?>
+        <div class="alert alert-danger" role="alert"><?= htmlspecialchars($erroLeituraJsonUso, ENT_QUOTES, 'UTF-8') ?></div>
+    <?php endif; ?>
 
     <!-- Modern Header -->
     <div class="modern-header d-flex justify-content-between align-items-end gsap-reveal">
@@ -1276,6 +1308,7 @@ body, html {
                                     data-tipo-nf="<?= htmlspecialchars($c['tipo_nf'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
                                     data-emitir-boleto="<?= $c['emitir_boleto'] ?? '' ?>"
                                     data-boleto-configurado="<?= $c['boleto_configurado'] ?? '' ?>" 
+                                    data-tipo-boleto="<?= htmlspecialchars($c['tipo_boleto'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
                                     data-tef="<?= htmlspecialchars($c['usar_tef'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
                                     data-tef-configurado="<?= htmlspecialchars($c['tef_configurado'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
                                     data-licencas="<?= $c['num_licencas'] ?>" 
@@ -1304,6 +1337,7 @@ body, html {
                                     data-faturamento-tef-configurado="<?= htmlspecialchars($c['tef_configurado'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
                                     data-faturamento-boleto="<?= htmlspecialchars($c['emitir_boleto'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
                                     data-faturamento-boleto-configurado="<?= htmlspecialchars($c['boleto_configurado'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+                                    data-faturamento-tipo-boleto="<?= htmlspecialchars($c['tipo_boleto'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
                                     data-faturamento-status="<?= htmlspecialchars($statusFaturamento['label'], ENT_QUOTES, 'UTF-8') ?>"
                                     data-treinamentos-total="<?= (int)($c['treinamentos_total_historico'] ?? 0) ?>"
                                     data-treinamentos-realizados="<?= (int)($c['treinamentos_realizados_historico'] ?? 0) ?>"
@@ -1475,6 +1509,7 @@ body, html {
                                                     data-tipo-nf="<?= htmlspecialchars($c['tipo_nf'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
                                     data-emitir-boleto="<?= $c['emitir_boleto'] ?? '' ?>"
                                     data-boleto-configurado="<?= $c['boleto_configurado'] ?? '' ?>" 
+                                    data-tipo-boleto="<?= htmlspecialchars($c['tipo_boleto'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
                                                     data-tef="<?= htmlspecialchars($c['usar_tef'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
                                                     data-tef-configurado="<?= htmlspecialchars($c['tef_configurado'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
                                                     data-licencas="<?= $c['num_licencas'] ?>" 
@@ -1503,6 +1538,7 @@ body, html {
                                                     data-faturamento-tef-configurado="<?= htmlspecialchars($c['tef_configurado'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
                                                     data-faturamento-boleto="<?= htmlspecialchars($c['emitir_boleto'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
                                                     data-faturamento-boleto-configurado="<?= htmlspecialchars($c['boleto_configurado'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+                                                    data-faturamento-tipo-boleto="<?= htmlspecialchars($c['tipo_boleto'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
                                                     data-faturamento-status="<?= htmlspecialchars($statusFaturamento['label'], ENT_QUOTES, 'UTF-8') ?>"
                                                     data-treinamentos-total="<?= (int)($c['treinamentos_total_historico'] ?? 0) ?>"
                                                     data-treinamentos-realizados="<?= (int)($c['treinamentos_realizados_historico'] ?? 0) ?>"
@@ -1594,6 +1630,7 @@ body, html {
         data-tipo-nf="<?= htmlspecialchars($clienteAbrirFaturamento['tipo_nf'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
         data-emitir-boleto="<?= htmlspecialchars($clienteAbrirFaturamento['emitir_boleto'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
         data-boleto-configurado="<?= htmlspecialchars($clienteAbrirFaturamento['boleto_configurado'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
+        data-tipo-boleto="<?= htmlspecialchars($clienteAbrirFaturamento['tipo_boleto'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
         data-tef="<?= htmlspecialchars($clienteAbrirFaturamento['usar_tef'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
         data-tef-configurado="<?= htmlspecialchars($clienteAbrirFaturamento['tef_configurado'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
         data-licencas="<?= htmlspecialchars($clienteAbrirFaturamento['num_licencas'] ?? '0', ENT_QUOTES, 'UTF-8') ?>"
@@ -1827,6 +1864,11 @@ body, html {
                                 <select name="boleto_configurado" id="boleto_configurado" class="form-select bg-warning bg-opacity-10 border-warning border-opacity-25">
                                     <option value="">Selecione</option><option value="N&#227;o">N&#227;o</option><option value="Sim">Sim</option>
                                 </select>
+                                <div id="div_tipo_boleto" style="display: none;">
+                                    <label for="tipo_boleto" class="form-label small fw-bold text-muted mt-3">Banco / tipo do boleto:</label>
+                                    <input type="text" name="tipo_boleto" id="tipo_boleto" class="form-control"
+                                           maxlength="255" placeholder="Ex.: ITAÚ API, CAIXA API, BANCO INTER API">
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -1954,6 +1996,7 @@ body, html {
                         <div class="support-ticket-detail"><div class="text-muted small mb-1">TEF já configurado?</div><div class="fw-medium" id="supportBillingTefConfigured">Não informado</div></div>
                         <div class="support-ticket-detail"><div class="text-muted small mb-1">Emitir boletos?</div><div class="fw-medium" id="supportBillingBoleto">Não informado</div></div>
                         <div class="support-ticket-detail"><div class="text-muted small mb-1">Boleto já configurado?</div><div class="fw-medium" id="supportBillingBoletoConfigured">Não informado</div></div>
+                        <div class="support-ticket-detail"><div class="text-muted small mb-1">Banco / tipo do boleto</div><div class="fw-medium" id="supportBillingTipoBoleto">Não informado</div></div>
                     </div>
                 </section>
 
@@ -2512,6 +2555,10 @@ body, html {
             valorConfiguracaoFaturamento(faturamento.tef, faturamento.tefConfigurado);
         document.getElementById('supportBillingBoletoConfigured').textContent =
             valorConfiguracaoFaturamento(faturamento.boleto, faturamento.boletoConfigurado);
+        document.getElementById('supportBillingTipoBoleto').textContent =
+            faturamento.boleto === 'Sim' && faturamento.boletoConfigurado === 'Sim'
+                ? (faturamento.tipoBoleto || 'Não informado')
+                : 'Não se aplica';
         document.getElementById('supportBillingNfType').textContent = valorTipoDocumentoFiscal(faturamento);
 
         const status = faturamento.status || 'Não informado';
@@ -2774,6 +2821,7 @@ body, html {
             `TEF já configurado?: ${valorConfiguracaoFaturamento(faturamento.tef, faturamento.tefConfigurado)}`,
             `Emitir boletos?: ${faturamento.boleto || 'Não informado'}`,
             `Boleto já configurado?: ${valorConfiguracaoFaturamento(faturamento.boleto, faturamento.boletoConfigurado)}`,
+            `Banco / tipo do boleto: ${faturamento.boleto === 'Sim' && faturamento.boletoConfigurado === 'Sim' ? (faturamento.tipoBoleto || 'Não informado') : 'Não se aplica'}`,
             '',
             '=== RESUMO EXECUTIVO DA IMPLANTAÇÃO ===',
             `Cliente: ${fantasia} (ID ${idApi})`,
@@ -2910,6 +2958,7 @@ body, html {
                 tefConfigurado: elemento.dataset.faturamentoTefConfigurado || '',
                 boleto: elemento.dataset.faturamentoBoleto || '',
                 boletoConfigurado: elemento.dataset.faturamentoBoletoConfigurado || '',
+                tipoBoleto: elemento.dataset.faturamentoTipoBoleto || '',
                 status: elemento.dataset.faturamentoStatus || ''
             },
             totalTreinamentos: Number(elemento.dataset.treinamentosTotal || 0),
@@ -3657,6 +3706,7 @@ body, html {
         document.getElementById('tipo_nf').value = d.tipoNf || '';
         document.getElementById('emitir_boleto').value = d.emitirBoleto || '';
         document.getElementById('boleto_configurado').value = d.boletoConfigurado || '';
+        document.getElementById('tipo_boleto').value = d.tipoBoleto || '';
         document.getElementById('usar_tef').value = d.tef || '';
         document.getElementById('tef_configurado').value = d.tefConfigurado || '';
         document.getElementById('num_licencas').value = d.licencas || 0;
@@ -3711,6 +3761,7 @@ body, html {
         const configurado = document.getElementById('configurado').value;
         const tipoNf = document.getElementById('tipo_nf').value;
         const boletoConfigurado = document.getElementById('boleto_configurado').value;
+        const tipoBoleto = document.getElementById('tipo_boleto').value.trim();
         const tefConfigurado = document.getElementById('tef_configurado').value;
         const temConfiguracao = nf === 'Sim' || boleto === 'Sim' || tef === 'Sim';
         const informacoesCompletas = ['Sim', 'Não'].includes(nf) && ['Sim', 'Não'].includes(boleto) && ['Sim', 'Não'].includes(tef);
@@ -3718,6 +3769,7 @@ body, html {
             && (nf !== 'Sim' || configurado === 'Sim')
             && (nf !== 'Sim' || tipoNf !== '')
             && (boleto !== 'Sim' || boletoConfigurado === 'Sim')
+            && (boleto !== 'Sim' || boletoConfigurado !== 'Sim' || tipoBoleto !== '')
             && (tef !== 'Sim' || tefConfigurado === 'Sim');
         const semEmissao = !temConfiguracao && informacoesCompletas;
         const badge = document.getElementById('billingStatusModal');
@@ -3744,10 +3796,19 @@ body, html {
     function toggleBoletoConfigurado(valor) {
         const div = document.getElementById('div_boleto_configurado');
         const select = document.getElementById('boleto_configurado');
+        const tipoBoleto = document.getElementById('tipo_boleto');
+        const divTipoBoleto = document.getElementById('div_tipo_boleto');
         if (select) {
             if (div) div.style.display = valor === 'Sim' ? 'block' : 'none';
             select.disabled = valor !== 'Sim';
             if (valor !== 'Sim') select.value = '';
+        }
+        if (tipoBoleto) {
+            const habilitar = valor === 'Sim' && select?.value === 'Sim';
+            if (divTipoBoleto) divTipoBoleto.style.display = habilitar ? 'block' : 'none';
+            tipoBoleto.disabled = !habilitar;
+            tipoBoleto.required = habilitar;
+            if (valor !== 'Sim') tipoBoleto.value = '';
         }
         atualizarStatusFaturamentoModal();
     }
@@ -3763,8 +3824,20 @@ body, html {
         atualizarStatusFaturamentoModal();
     }
 
-    ['configurado', 'tipo_nf', 'boleto_configurado', 'tef_configurado'].forEach(id => {
+    document.getElementById('boleto_configurado').addEventListener('change', function() {
+        const tipoBoleto = document.getElementById('tipo_boleto');
+        const divTipoBoleto = document.getElementById('div_tipo_boleto');
+        const habilitar = document.getElementById('emitir_boleto').value === 'Sim' && this.value === 'Sim';
+        if (divTipoBoleto) divTipoBoleto.style.display = habilitar ? 'block' : 'none';
+        tipoBoleto.disabled = !habilitar;
+        tipoBoleto.required = habilitar;
+        if (!habilitar) tipoBoleto.value = '';
+        atualizarStatusFaturamentoModal();
+    });
+
+    ['configurado', 'tipo_nf', 'tef_configurado', 'tipo_boleto'].forEach(id => {
         document.getElementById(id).addEventListener('change', atualizarStatusFaturamentoModal);
+        if (id === 'tipo_boleto') document.getElementById(id).addEventListener('input', atualizarStatusFaturamentoModal);
     });
 
     function abrirAnexo() {

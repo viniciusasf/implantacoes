@@ -8,6 +8,9 @@ foreach (['usar_tef', 'tef_configurado'] as $colunaTef) {
         $pdo->exec("ALTER TABLE clientes ADD COLUMN `{$colunaTef}` VARCHAR(10) NULL DEFAULT NULL");
     }
 }
+if (!$pdo->query("SHOW COLUMNS FROM clientes LIKE " . $pdo->quote('tipo_boleto'))->fetch(PDO::FETCH_ASSOC)) {
+    $pdo->exec("ALTER TABLE clientes ADD COLUMN `tipo_boleto` VARCHAR(255) NULL DEFAULT NULL");
+}
 
 // ─── FILTROS ───────────────────────────────────────────────────────────
 $data_inicio_padrao   = '2026-01-01';
@@ -31,7 +34,7 @@ $vendedores_lista = $pdo->query("SELECT DISTINCT vendedor FROM clientes WHERE ve
 $servidores_lista = $pdo->query("SELECT DISTINCT servidor FROM clientes WHERE servidor IS NOT NULL AND servidor != '' ORDER BY servidor")->fetchAll(PDO::FETCH_COLUMN);
 
 // Todos os clientes, independente da configuração de faturamento ou do período do relatório.
-$clientes_faturamento = $pdo->query("SELECT id_cliente, fantasia, emitir_nf, configurado, emitir_boleto, boleto_configurado, usar_tef, tef_configurado
+$clientes_faturamento = $pdo->query("SELECT id_cliente, fantasia, emitir_nf, configurado, emitir_boleto, boleto_configurado, tipo_boleto, usar_tef, tef_configurado
     FROM clientes
     WHERE data_fim IS NULL OR data_fim = '0000-00-00'
     ORDER BY fantasia")->fetchAll(PDO::FETCH_ASSOC);
@@ -50,6 +53,7 @@ $prioridadeFarol = static function (array $cliente): int {
     $configurado = $nfInfo && $boletoInfo && $tefInfo
         && ($nf !== 'Sim' || ($cliente['configurado'] ?? '') === 'Sim')
         && ($boleto !== 'Sim' || ($cliente['boleto_configurado'] ?? '') === 'Sim')
+        && ($boleto !== 'Sim' || ($cliente['boleto_configurado'] ?? '') !== 'Sim' || !empty($cliente['tipo_boleto']))
         && ($tef !== 'Sim' || ($cliente['tef_configurado'] ?? '') === 'Sim');
     return $configurado ? 1 : 0;
 };
