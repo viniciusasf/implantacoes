@@ -661,6 +661,12 @@ try {
                     </a>
                 </li>
 
+                <li class="<?= $current_page == 'importar_json_gestaopro.php' ? 'active' : '' ?>">
+                    <a href="importar_json_gestaopro.php">
+                        <i class="bi bi-file-earmark-arrow-up"></i> <span>GP · Importar JSON</span>
+                    </a>
+                </li>
+
                 <li class="<?= $current_page == 'chamados_gestaopro.php' ? 'active' : '' ?>">
                     <a href="chamados_gestaopro.php">
                         <i class="bi bi-headset"></i> <span>GP · Chamados</span>

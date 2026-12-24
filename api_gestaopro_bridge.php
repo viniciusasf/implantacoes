@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/auth.php';
 require_once __DIR__ . '/app_config.php';
+require_once __DIR__ . '/gestaopro_json_store.php';
 // A ponte pode levar vários segundos consultando a API externa. Libere a sessão
 // para que as outras requisições AJAX da mesma página não fiquem bloqueadas.
 if (session_status() === PHP_SESSION_ACTIVE) {
@@ -13,16 +14,13 @@ if (session_status() === PHP_SESSION_ACTIVE) {
  *      api_gestaopro_bridge.php?endpoint=chamados
  *      Adicionar &forcar=1 para atualizar os dados pela API.
  *      Adicionar &somente_cache=1 para retornar a ultima leitura, mesmo expirada.
+ *      No modo JSON, as leituras usam respostas importadas e nao consultam a API.
  */
 
 header('Content-Type: application/json; charset=utf-8');
 date_default_timezone_set('America/Sao_Paulo');
 
 // ── Configurações ─────────────────────────────────────────────────────────────
-define('GP_BASE_URL',  appRequiredConfig('gestaopro', 'base_url'));
-define('GP_ACTION_ID', appRequiredConfig('gestaopro', 'action_id'));
-define('GP_LOGIN',     appRequiredConfig('gestaopro', 'login'));
-define('GP_SENHA',     appRequiredConfig('gestaopro', 'password'));
 define('GP_CACHE_TTL', 300); // 5 minutos
 
 $ENDPOINTS_VALIDOS = ['implantacoes', 'chamados', 'chamados_cliente', 'acompanhamentos_cliente', 'acompanhamentos_cliente_lote', 'uso', 'mesa', 'cliente_detalhes', 'cliente_detalhes_lote', 'evento_comentarios_lote', 'treinamentos_cliente', 'cliente_atualizacao'];
@@ -34,6 +32,44 @@ if (!in_array($base_endpoint, $ENDPOINTS_VALIDOS, true)) {
     echo json_encode(['sucesso' => false, 'erro' => "Endpoint '$endpoint' inválido."]);
     exit;
 }
+
+try {
+    $fonteJsonAtiva = gpJsonSourceEnabled();
+} catch (RuntimeException $e) {
+    http_response_code(500);
+    echo json_encode(['sucesso' => false, 'erro' => $e->getMessage()], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+if ($fonteJsonAtiva && $base_endpoint !== 'cliente_atualizacao') {
+    try {
+        $importacao = gpJsonFindImport($_GET);
+    } catch (RuntimeException $e) {
+        http_response_code(500);
+        echo json_encode(['sucesso' => false, 'erro' => $e->getMessage()], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    if ($importacao === null) {
+        http_response_code(404);
+        echo json_encode([
+            'sucesso' => false,
+            'erro' => 'Não há JSON importado para esta consulta. Importe a resposta correspondente ou desative o modo JSON.',
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+
+    $respostaImportada = $importacao['response'];
+    $respostaImportada['origem'] = 'json';
+    $respostaImportada['importado_em'] = $importacao['imported_at'] ?? null;
+    echo json_encode($respostaImportada, JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+define('GP_BASE_URL',  appRequiredConfig('gestaopro', 'base_url'));
+define('GP_ACTION_ID', appRequiredConfig('gestaopro', 'action_id'));
+define('GP_LOGIN',     appRequiredConfig('gestaopro', 'login'));
+define('GP_SENHA',     appRequiredConfig('gestaopro', 'password'));
 
 $cacheFile = __DIR__ . "/logs/gp_cache_{$endpoint}.json";
 
